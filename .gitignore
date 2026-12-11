@@ -1,0 +1,31 @@
+# dependencias y builds
+node_modules/
+.next/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# secretos y entornos
+.env
+.env.*
+!.env.example
+.vercel/
+
+# base de datos local
+*.db
+*.db-journal
+local.db*
+
+# assets pesados del cliente (se optimizan y suben a Vercel Blob)
+docs/given-refs/
+**/*.mp4
+**/*.mov
+
+# pruebas y utilidades
+test-results/
+playwright-report/
+.DS_Store
+.claude/
+graphify-out/cache/
