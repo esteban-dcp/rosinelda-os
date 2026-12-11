@@ -2,6 +2,7 @@
  * Ajustes del negocio (tabla `settings`, clave-valor). Reciben `db` para probarse con BD temporal.
  * El IVA se edita en % (hasta 2 decimales) y se guarda en puntos básicos (`iva_bps`); cambiarlo
  * solo afecta a ventas nuevas porque `sales.iva_bps` guarda el snapshot de cada venta.
+ * `reorder_cover_days` (días de cobertura que busca la sugerencia de reposición) es un entero de 1 a 60.
  * `discount_max_bps` (tope de descuento manual del cajero) sigue el mismo formato: % en el formulario, bps guardados.
  */
 import { eq, inArray, sql } from "drizzle-orm";
@@ -23,6 +24,7 @@ export const SETTING_KEYS = [
   "since",
   "iva_bps",
   "discount_max_bps",
+  "reorder_cover_days",
   "invoice_establishment",
   "invoice_point",
   "card_reject_last4",
@@ -45,10 +47,23 @@ export const SETTINGS_DEFAULTS: SettingsForm = {
   since: "1988",
   iva_bps: "15",
   discount_max_bps: "10",
+  reorder_cover_days: "7",
   invoice_establishment: "001",
   invoice_point: "001",
   card_reject_last4: "0000",
 };
+
+export const REORDER_COVER_DAYS_DEFAULT = 7;
+export const REORDER_COVER_DAYS_MIN = 1;
+export const REORDER_COVER_DAYS_MAX = 60;
+
+/** Días de cobertura guardados (texto) → entero válido; cualquier valor ausente o corrupto cae al defecto (7). */
+export function parseReorderCoverDays(raw: string | null | undefined): number {
+  const n = Number(raw);
+  return raw !== null && raw !== undefined && /^\d+$/.test(raw.trim()) && n >= REORDER_COVER_DAYS_MIN && n <= REORDER_COVER_DAYS_MAX
+    ? n
+    : REORDER_COVER_DAYS_DEFAULT;
+}
 
 export class SettingsValidationError extends DomainError {
   constructor(readonly fieldErrors: Partial<Record<string, string>>) {
@@ -79,6 +94,8 @@ export async function getSettingsForm(deps: Deps): Promise<SettingsForm> {
     } else if (key === "discount_max_bps") {
       const n = Number(v);
       if (Number.isSafeInteger(n) && n >= 0 && n <= 10000) out.discount_max_bps = bpsToPercent(n);
+    } else if (key === "reorder_cover_days") {
+      out.reorder_cover_days = String(parseReorderCoverDays(v));
     } else {
       out[key] = v;
     }
@@ -162,6 +179,13 @@ function schemaFor(key: SettingKey, currentYear: number): z.ZodType<string> {
         })
         .refine((bps) => bps <= 10000, "El tope de descuento debe estar entre 0 % y 100 %.")
         .transform(String);
+    case "reorder_cover_days":
+      return z
+        .string()
+        .trim()
+        .regex(/^\d{1,2}$/, "Ingresa un número entero de días (1 a 60).")
+        .refine((v) => Number(v) >= REORDER_COVER_DAYS_MIN && Number(v) <= REORDER_COVER_DAYS_MAX, "Los días de cobertura deben estar entre 1 y 60.")
+        .transform((v) => String(Number(v)));
     case "card_reject_last4":
       return z
         .string()

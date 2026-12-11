@@ -106,9 +106,9 @@ function SupplySelect({ supplies, value, onChange, disabled }: { supplies: Suppl
 type Common = { open: boolean; supplies: SupplyRow[]; supplyId: string; onClose: () => void; onDone: (message: string) => void };
 
 /** Se monta siempre; el padre cambia `key` al abrir para reiniciar el formulario. */
-export function ReceiveDialog({ open, supplies, supplyId, onClose, onDone }: Common) {
+export function ReceiveDialog({ open, supplies, supplyId, initialQty, onClose, onDone }: Common & { initialQty?: number }) {
   const [sel, setSel] = useState(supplyId);
-  const [qty, setQty] = useState("");
+  const [qty, setQty] = useState(initialQty ? String(initialQty) : "");
   const [note, setNote] = useState("");
   const f = useSubmit(onDone);
   const noteId = useId();

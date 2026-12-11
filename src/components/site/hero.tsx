@@ -4,7 +4,7 @@ import { Fragment, Suspense } from "react";
 import { Fruit } from "@/components/brand/fruit";
 import { LogoReveal } from "@/components/brand/logo-reveal";
 import { WaveEdge } from "@/components/brand/drip";
-import { getPublicSettings } from "@/lib/services/public-site-data";
+import { getIceCreamOfTheDayName, getPublicSettings } from "@/lib/services/public-site-data";
 import { ArrowIcon, PinIcon } from "./icons";
 import { OpenStatus } from "./open-status";
 import { productPhoto } from "./photos";
@@ -34,6 +34,25 @@ async function HeroStatus() {
   return s.hours ? <OpenStatus hours={s.hours} /> : null;
 }
 
+/** Chip "Helado del día: <sabor>": solo si hubo ventas de sabores esta semana (si la lectura falla, no se muestra). */
+async function IceCreamOfTheDayChip() {
+  let name: string | null = null;
+  try {
+    name = await getIceCreamOfTheDayName();
+  } catch {
+    return null;
+  }
+  if (!name) return null;
+  return (
+    <p className="vp-rise inline-flex min-h-9 items-center gap-2 rounded-pill bg-brand-3 px-3.5 py-1 text-sm font-semibold text-on-accent">
+      <span aria-hidden className="size-2.5 rounded-full bg-on-accent" />
+      <span>
+        Helado del día: <span className="font-display italic">{name}</span>
+      </span>
+    </p>
+  );
+}
+
 export function Hero() {
   const main = productPhoto("Copa Rosinelda");
   const side1 = productPhoto("Waffles", "card");
@@ -49,9 +68,14 @@ export function Hero() {
               className="size-32 shrink-0 items-center justify-center rounded-full bg-plate p-3 shadow-lift ring-4 ring-brand-3 sm:size-40 lg:size-44"
               svgClassName="h-full"
             />
-            <Suspense fallback={<div className="h-9" />}>
-              <HeroStatus />
-            </Suspense>
+            <div className="flex flex-col items-start gap-2">
+              <Suspense fallback={<div className="h-9" />}>
+                <HeroStatus />
+              </Suspense>
+              <Suspense fallback={null}>
+                <IceCreamOfTheDayChip />
+              </Suspense>
+            </div>
           </div>
           <h1
             id="titulo-hero"

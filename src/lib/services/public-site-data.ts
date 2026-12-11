@@ -14,7 +14,7 @@ import { cache } from "react";
 import { connection } from "next/server";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db/client";
-import { queryLivePromotions, queryMenu, querySettings } from "./public-site";
+import { queryIceCreamOfTheDay, queryLivePromotions, queryMenu, querySettings } from "./public-site";
 
 // `cache` de React deduplica dentro de una misma petición (página + pie leen una sola vez).
 export const getPublicSettings = cache(async () => {
@@ -30,6 +30,12 @@ export const getPublicMenu = cache(async () => {
 export const getLivePromotions = cache(async () => {
   await connection();
   return queryLivePromotions(db);
+});
+
+/** Dato opcional del hero: null si no hay ventas de sabores en los últimos 7 días. */
+export const getIceCreamOfTheDayName = cache(async () => {
+  await connection();
+  return queryIceCreamOfTheDay(db, Date.now());
 });
 
 /** Llamar tras crear/editar/borrar productos, categorías, promociones o ajustes públicos. */

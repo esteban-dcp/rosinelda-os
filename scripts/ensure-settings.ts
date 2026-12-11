@@ -7,6 +7,8 @@ const REQUIRED: Record<string, string> = {
   business_legal_name: "Rosinelda Heladería S.A. (demostración)",
   // Tope de descuento manual del cajero (1000 bps = 10 %); el administrador no tiene tope.
   discount_max_bps: "1000",
+  // Días de cobertura que busca la sugerencia de reposición del inventario (1 a 60).
+  reorder_cover_days: "7",
 };
 
 async function main() {

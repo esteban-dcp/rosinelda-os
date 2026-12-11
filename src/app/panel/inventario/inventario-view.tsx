@@ -7,6 +7,7 @@ import { db } from "@/lib/db/client";
 import {
   getLowStockSupplies,
   getRecipe,
+  getReorderSuggestions,
   listMovements,
   listProductsWithRecipeStatus,
   listSupplies,
@@ -19,7 +20,7 @@ import { SuppliesPanel } from "./supplies-panel";
 const TAB_LABEL: Record<Tab, string> = { insumos: "Insumos", historial: "Historial", recetas: "Recetas" };
 const inputCls = "min-h-11 w-full rounded-md border border-line-strong bg-surface px-3 text-base text-ink placeholder:text-muted";
 
-export function InventarioView({ params, canEdit }: { params: InventoryParams; canEdit: boolean }) {
+export function InventarioView({ params, canEdit, nowMs }: { params: InventoryParams; canEdit: boolean; nowMs: number }) {
   const { tab } = params;
   return (
     <>
@@ -49,7 +50,7 @@ export function InventarioView({ params, canEdit }: { params: InventoryParams; c
         ))}
       </nav>
       <Suspense key={JSON.stringify(params)} fallback={<TabSkeleton />}>
-        {tab === "insumos" && <SuppliesTab canEdit={canEdit} />}
+        {tab === "insumos" && <SuppliesTab canEdit={canEdit} nowMs={nowMs} />}
         {tab === "historial" && <HistoryTab filters={params.history} />}
         {tab === "recetas" && <RecipesTab productId={params.product} canEdit={canEdit} />}
       </Suspense>
@@ -99,7 +100,7 @@ async function LowStockAlert() {
   );
 }
 
-async function SuppliesTab({ canEdit }: { canEdit: boolean }) {
+async function SuppliesTab({ canEdit, nowMs }: { canEdit: boolean; nowMs: number }) {
   let supplies;
   try {
     supplies = await listSupplies({ db });
@@ -107,7 +108,12 @@ async function SuppliesTab({ canEdit }: { canEdit: boolean }) {
     console.error("listar insumos falló", e);
     return loadError("los insumos");
   }
-  return <SuppliesPanel supplies={supplies} canEdit={canEdit} />;
+  // La sugerencia es un extra: si falla, la lista de insumos se muestra igual.
+  const suggestions = await getReorderSuggestions({ db }, nowMs).catch((e) => {
+    console.error("sugerencia de reposición falló", e);
+    return [];
+  });
+  return <SuppliesPanel supplies={supplies} canEdit={canEdit} suggestions={suggestions} />;
 }
 
 async function HistoryTab({ filters }: { filters: HistoryFilters }) {

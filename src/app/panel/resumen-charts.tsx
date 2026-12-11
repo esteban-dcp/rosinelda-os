@@ -40,6 +40,61 @@ export function TopProductsChart({ rows }: { rows: DashboardData["topProducts"] 
   );
 }
 
+/**
+ * Ventas por sabor: barras horizontales. Alternativa textual: aria-label con el resumen + tabla solo para
+ * lectores de pantalla; las barras (decorativas) crecen con transform (vp-grow-x, respeta movimiento reducido).
+ */
+export function FlavorChart({ rows }: { rows: DashboardData["byFlavor"] }) {
+  const max = Math.max(...rows.map((r) => r.qty), 1);
+  const label = `Ventas por sabor, de mayor a menor: ${rows.map((r) => `${r.name} ${r.qty} ${r.qty === 1 ? "bola" : "bolas"}`).join(", ")}. Detalle en la tabla siguiente.`;
+  return (
+    <figure>
+      <div role="img" aria-label={label}>
+        <ol className="flex flex-col gap-3">
+          {rows.map((r, i) => (
+            <li key={r.productId}>
+              <div className="flex items-baseline justify-between gap-3 text-sm">
+                <span className="min-w-0 truncate font-semibold">
+                  <span className="text-muted">{i + 1}. </span>
+                  {r.name}
+                </span>
+                <span className="shrink-0 tabular-nums">
+                  <strong>{r.qty}</strong> u · {formatCents(r.revenueCents)}
+                </span>
+              </div>
+              <div className="mt-1.5 h-3.5 rounded-pill bg-surface-2" aria-hidden>
+                <div
+                  className="vp-grow-x h-full rounded-pill bg-brand-2"
+                  style={{ width: `${Math.max((r.qty / max) * 100, 2)}%`, ["--i" as string]: i }}
+                />
+              </div>
+            </li>
+          ))}
+        </ol>
+      </div>
+      <table className="sr-only">
+        <caption>Ventas por sabor en el periodo</caption>
+        <thead>
+          <tr>
+            <th scope="col">Sabor</th>
+            <th scope="col">Unidades</th>
+            <th scope="col">Ingresos</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.productId}>
+              <th scope="row">{r.name}</th>
+              <td>{r.qty}</td>
+              <td>{formatCents(r.revenueCents)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </figure>
+  );
+}
+
 // Color + patrón distinto por forma de pago (el color nunca es el único portador de significado).
 const SEG_STYLE: Record<PaymentMethod, string> = {
   efectivo: "var(--brand-1)",

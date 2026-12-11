@@ -5,6 +5,7 @@
 import { and, asc, desc, eq, gte, isNull, lte, ne, or } from "drizzle-orm";
 import type { Db } from "@/lib/db/client";
 import { categories, products, promotions, settings } from "@/lib/db/schema";
+import { getIceCreamOfTheDay } from "./dashboard";
 
 /** Solo claves públicas de `settings`: nunca se exponen las internas (IVA, tarjeta, facturación). */
 type PublicKey =
@@ -131,4 +132,9 @@ export async function queryLivePromotions(db: Db, nowMs: number = Date.now()): P
     )
     .orderBy(desc(promotions.createdAt), asc(promotions.name));
   return rows;
+}
+
+/** Nombre del "helado del día" (sabor activo más vendido de los últimos 7 días) o null si no hay ventas. */
+export async function queryIceCreamOfTheDay(db: Db, nowMs: number = Date.now()): Promise<string | null> {
+  return (await getIceCreamOfTheDay({ db }, nowMs))?.name ?? null;
 }

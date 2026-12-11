@@ -2,17 +2,18 @@
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/feedback";
-import type { SupplyRow, SupplyStatus } from "@/lib/services/inventory";
+import type { ReorderSuggestion, SupplyRow, SupplyStatus } from "@/lib/services/inventory";
 import { formatQty } from "./format";
+import { ReorderCard } from "./reorder-card";
 import { StockBadge } from "./stock-badge";
 import { AdjustDialog, ReceiveDialog, SupplyFormDialog } from "./supply-dialogs";
 
-type Dlg = { kind: "receive" | "adjust" | "edit" | "new"; supplyId: string } | null;
+type Dlg = { kind: "receive" | "adjust" | "edit" | "new"; supplyId: string; qty?: number } | null;
 const inputCls = "min-h-11 w-full rounded-md border border-line-strong bg-surface px-3 text-base text-ink placeholder:text-muted";
 
 const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
-export function SuppliesPanel({ supplies, canEdit }: { supplies: SupplyRow[]; canEdit: boolean }) {
+export function SuppliesPanel({ supplies, canEdit, suggestions = [] }: { supplies: SupplyRow[]; canEdit: boolean; suggestions?: ReorderSuggestion[] }) {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<"" | SupplyStatus>("");
   const [dlg, setDlg] = useState<Dlg>(null);
@@ -25,10 +26,10 @@ export function SuppliesPanel({ supplies, canEdit }: { supplies: SupplyRow[]; ca
   );
   const close = () => setDlg(null);
   // Cada apertura remonta el formulario (estado limpio) sin desmontar el <dialog> al cerrar.
-  const openDlg = (kind: NonNullable<Dlg>["kind"], supplyId: string) => {
+  const openDlg = (kind: NonNullable<Dlg>["kind"], supplyId: string, qty?: number) => {
     setNotice("");
     setSeq((n) => n + 1);
-    setDlg({ kind, supplyId });
+    setDlg({ kind, supplyId, qty });
   };
   const done = (m: string) => {
     setNotice(m);
@@ -39,6 +40,7 @@ export function SuppliesPanel({ supplies, canEdit }: { supplies: SupplyRow[]; ca
 
   return (
     <section aria-label="Insumos">
+      <ReorderCard suggestions={suggestions} onRegister={canEdit ? (s) => openDlg("receive", s.supplyId, s.suggestedQty) : undefined} />
       <div className="mb-4 flex flex-wrap items-end gap-3">
         <label className="flex min-w-48 flex-1 flex-col gap-1.5 text-sm font-semibold">
           Buscar insumo
@@ -144,7 +146,7 @@ export function SuppliesPanel({ supplies, canEdit }: { supplies: SupplyRow[]; ca
 
       {canEdit && (
         <>
-          <ReceiveDialog key={`r${seq}`} open={dlg?.kind === "receive"} supplies={supplies} supplyId={dlg?.supplyId ?? first} onClose={close} onDone={done} />
+          <ReceiveDialog key={`r${seq}`} open={dlg?.kind === "receive"} supplies={supplies} supplyId={dlg?.supplyId ?? first} initialQty={dlg?.kind === "receive" ? dlg.qty : undefined} onClose={close} onDone={done} />
           <AdjustDialog key={`a${seq}`} open={dlg?.kind === "adjust"} supplies={supplies} supplyId={dlg?.supplyId ?? first} onClose={close} onDone={done} />
           <SupplyFormDialog key={`s${seq}`} open={dlg?.kind === "edit" || dlg?.kind === "new"} supply={dlg?.kind === "edit" ? target(dlg.supplyId) : null} onClose={close} onDone={done} />
         </>

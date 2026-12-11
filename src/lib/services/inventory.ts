@@ -17,12 +17,14 @@ import {
   invoices,
   products,
   recipeItems,
+  settings,
   stockMovements,
   supplies,
   users,
 } from "@/lib/db/schema";
 import { DomainError } from "@/lib/domain/errors";
 import type { Deps } from "./sales";
+import { parseReorderCoverDays } from "./settings";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
@@ -474,4 +476,105 @@ export async function listProductsWithRecipeStatus(deps: Deps): Promise<ProductR
     .groupBy(products.id)
     .orderBy(asc(categories.sort), asc(products.sort), asc(sql`lower(${products.name})`));
   return rows.map((r) => ({ ...r, hasRecipe: r.itemCount > 0 }));
+}
+
+// ───────────── sugerencia de reposición ─────────────
+
+/** Ventana de consumo: los últimos 14 días, (nowMs − 14 d, nowMs]. */
+export const REORDER_WINDOW_DAYS = 14;
+const DAY_MS = 86_400_000;
+/**
+ * Múltiplo de compra por unidad: la cantidad sugerida se redondea HACIA ARRIBA a este paso
+ * (medio kilo, medio litro, decena de unidades).
+ */
+export const REORDER_STEP: Record<Unit, number> = { g: 500, ml: 500, u: 10 };
+
+export type ReorderSuggestion = {
+  supplyId: string;
+  name: string;
+  unit: Unit;
+  stockQty: number;
+  minQty: number;
+  /** Consumo neto de la ventana (ventas − reposiciones por anulación), en unidad base. */
+  consumedQty: number;
+  /** Consumo medio diario = consumedQty / 14 (2 decimales). */
+  dailyQty: number;
+  /** Días que alcanza el stock al ritmo actual = stock / consumo diario (1 decimal, truncado). */
+  coverageDays: number;
+  /** Días de cobertura buscados (setting `reorder_cover_days`). */
+  targetDays: number;
+  /** Cantidad a comprar, múltiplo de REORDER_STEP[unit]; siempre > 0. */
+  suggestedQty: number;
+  reason: "cobertura" | "minimo" | "ambos";
+};
+
+/**
+ * Insumos a reponer, del más al menos urgente (menor cobertura primero; empate: nombre).
+ * Consumo = −Σ(movimientos 'venta' y 'anulacion') en la ventana: las ventas restan y las anulaciones
+ * devuelven; ingresos y ajustes se ignoran. Entra solo si consumo > 0 y (cobertura < N días o stock ≤ mínimo).
+ * Objetivo = consumo de N días (redondeado arriba) + mínimo como colchón; sugerido = objetivo − stock,
+ * redondeado arriba al paso de la unidad. Todo con enteros: cobertura < N ⇔ stock·14 < N·consumo.
+ */
+export async function getReorderSuggestions(deps: Deps, nowMs: number): Promise<ReorderSuggestion[]> {
+  const { db } = deps;
+  const from = nowMs - REORDER_WINDOW_DAYS * DAY_MS;
+  const net = sql<number>`-sum(${stockMovements.qty})`;
+  const [coverRow, consumption, all] = await Promise.all([
+    db.select({ value: settings.value }).from(settings).where(eq(settings.key, "reorder_cover_days")),
+    db
+      .select({ supplyId: stockMovements.supplyId, net })
+      .from(stockMovements)
+      .where(
+        and(
+          inArray(stockMovements.type, ["venta", "anulacion"]),
+          sql`${stockMovements.createdAt} > ${from}`,
+          lte(stockMovements.createdAt, nowMs),
+        ),
+      )
+      .groupBy(stockMovements.supplyId),
+    db.select().from(supplies),
+  ]);
+  const days = parseReorderCoverDays(coverRow[0]?.value);
+  const consumed = new Map(consumption.map((c) => [c.supplyId, Number(c.net)]));
+  const W = REORDER_WINDOW_DAYS;
+
+  const out: (ReorderSuggestion & { ratio: number })[] = [];
+  for (const s of all) {
+    const net = consumed.get(s.id) ?? 0;
+    if (net <= 0) continue;
+    const lowCover = s.stockQty * W < days * net;
+    const lowStock = s.stockQty <= s.minQty;
+    if (!lowCover && !lowStock) continue;
+    const need = Math.ceil((net * days) / W);
+    const raw = Math.max(need + s.minQty - s.stockQty, 1);
+    const step = REORDER_STEP[s.unit];
+    out.push({
+      supplyId: s.id,
+      name: s.name,
+      unit: s.unit,
+      stockQty: s.stockQty,
+      minQty: s.minQty,
+      consumedQty: net,
+      dailyQty: Math.round((net / W) * 100) / 100,
+      coverageDays: Math.floor((s.stockQty * W * 10) / net) / 10,
+      targetDays: days,
+      suggestedQty: Math.min(Math.ceil(raw / step) * step, MAX_QTY),
+      reason: lowCover && lowStock ? "ambos" : lowCover ? "cobertura" : "minimo",
+      ratio: (s.stockQty * W) / net,
+    });
+  }
+  out.sort((a, b) => a.ratio - b.ratio || a.name.localeCompare(b.name, "es") || a.supplyId.localeCompare(b.supplyId));
+  return out.map((o) => ({
+    supplyId: o.supplyId,
+    name: o.name,
+    unit: o.unit,
+    stockQty: o.stockQty,
+    minQty: o.minQty,
+    consumedQty: o.consumedQty,
+    dailyQty: o.dailyQty,
+    coverageDays: o.coverageDays,
+    targetDays: o.targetDays,
+    suggestedQty: o.suggestedQty,
+    reason: o.reason,
+  }));
 }

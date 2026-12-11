@@ -1,9 +1,9 @@
 /** Cifras del panel de gestión. Solo lectura, agregadas en SQL, en centavos. Excluye ventas anuladas. */
-import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lt, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db/client";
-import { invoices, paymentAttempts, saleItems, sales, supplies } from "@/lib/db/schema";
+import { categories, invoices, paymentAttempts, products, saleItems, sales, supplies } from "@/lib/db/schema";
 
-type Deps = { db: Db };
+type Deps = { db: Db; now?: () => number };
 
 export type PaymentMethod = "efectivo" | "tarjeta" | "transferencia";
 export const PAYMENT_METHODS: readonly PaymentMethod[] = ["efectivo", "tarjeta", "transferencia"];
@@ -58,6 +58,9 @@ export function presetRange(preset: Preset, nowMs: number): DateRange {
   }
 }
 
+export type FlavorStat = { productId: string; name: string; qty: number; revenueCents: number };
+export type IceCreamOfTheDay = { productId: string; name: string; qty: number };
+
 export type DashboardData = {
   range: DateRange;
   sales: {
@@ -70,6 +73,10 @@ export type DashboardData = {
   };
   voided: { count: number; totalCents: number };
   topProducts: { productId: string; name: string; qty: number; revenueCents: number }[];
+  /** Ventas por sabor (categoría `sabor`) en el rango, de mayor a menor. */
+  byFlavor: FlavorStat[];
+  /** Sabor más vendido de los últimos 7 días (hasta `deps.now()`), o null si no hubo ventas. */
+  iceCreamOfTheDay: IceCreamOfTheDay | null;
   byPayment: { method: PaymentMethod; count: number; totalCents: number }[];
   /** true si suma por forma de pago == total de ventas y hay un pago aprobado por venta. */
   consistent: boolean;
@@ -97,6 +104,47 @@ export const LOW_STOCK_LIMIT = 10;
 export const RECENT_SALES_LIMIT = 8;
 
 const num = (v: unknown) => Number(v ?? 0);
+
+/**
+ * Ventas por sabor: suma qty e ingresos de `sale_items` cuyo producto es de una categoría
+ * `kind = 'sabor'`, sin ventas anuladas, con `sales.created_at` en [from, to). Orden determinista:
+ * qty desc, ingresos desc, nombre (actual del producto) asc, id asc. `onlyActive` omite productos inactivos.
+ */
+async function queryFlavorStats(db: Db, range: DateRange, onlyActive: boolean): Promise<FlavorStat[]> {
+  const qty = sql<number>`sum(${saleItems.qty})`;
+  const revenue = sql<number>`sum(${saleItems.lineTotalCents})`;
+  const rows = await db
+    .select({ productId: products.id, name: products.name, qty, revenue })
+    .from(saleItems)
+    .innerJoin(sales, eq(sales.id, saleItems.saleId))
+    .innerJoin(products, eq(products.id, saleItems.productId))
+    .innerJoin(categories, eq(categories.id, products.categoryId))
+    .where(
+      and(
+        eq(categories.kind, "sabor"),
+        eq(sales.status, "completada"),
+        gte(sales.createdAt, range.from),
+        lt(sales.createdAt, range.to),
+        onlyActive ? eq(products.active, true) : undefined,
+      ),
+    )
+    .groupBy(products.id)
+    .orderBy(desc(qty), desc(revenue), asc(products.name), asc(products.id));
+  return rows.map((r) => ({ productId: r.productId, name: r.name, qty: num(r.qty), revenueCents: num(r.revenue) }));
+}
+
+export async function getFlavorStats(deps: Deps, range: DateRange): Promise<FlavorStat[]> {
+  return queryFlavorStats(deps.db, range, false);
+}
+
+/**
+ * "Helado del día": el sabor ACTIVO más vendido en los últimos 7 días de Guayaquil (hoy incluido,
+ * igual que el preset "7dias"). Desempate: más ingresos, luego nombre y id. null si no hubo ventas.
+ */
+export async function getIceCreamOfTheDay(deps: Deps, nowMs: number): Promise<IceCreamOfTheDay | null> {
+  const [top] = await queryFlavorStats(deps.db, presetRange("7dias", nowMs), true);
+  return top ? { productId: top.productId, name: top.name, qty: top.qty } : null;
+}
 
 export async function getDashboard(deps: Deps, range: DateRange): Promise<DashboardData> {
   const { db } = deps;
@@ -188,9 +236,11 @@ export async function getDashboard(deps: Deps, range: DateRange): Promise<Dashbo
     .orderBy(desc(sales.createdAt), desc(invoices.number))
     .limit(RECENT_SALES_LIMIT);
 
-  const [totalsRows, top, pay, hours, low, recent] = await Promise.all([
+  const [totalsRows, top, flavors, iceCream, pay, hours, low, recent] = await Promise.all([
     totalsQ,
     topQ,
+    getFlavorStats(deps, range),
+    getIceCreamOfTheDay(deps, (deps.now ?? Date.now)()),
     payQ,
     hourQ,
     stockQ,
@@ -231,6 +281,8 @@ export async function getDashboard(deps: Deps, range: DateRange): Promise<Dashbo
       qty: num(t.qty),
       revenueCents: num(t.revenue),
     })),
+    byFlavor: flavors,
+    iceCreamOfTheDay: iceCream,
     byPayment,
     consistent: payTotal === totalCents && payCount === count,
     byHour,

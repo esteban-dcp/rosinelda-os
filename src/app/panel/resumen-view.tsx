@@ -4,11 +4,12 @@ import { EmptyState, ErrorState } from "@/components/ui/feedback";
 import { formatCents } from "@/components/ui/format";
 import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/lib/db/client";
+import { getReorderSuggestions } from "@/lib/services/inventory";
 import { getDashboard, guayaquilDay, PRESETS, PRESET_LABEL, presetRange, type Preset } from "@/lib/services/dashboard";
 import { VibeSeal } from "@/components/brand/vibe-seal";
 import { CheckIcon } from "@/components/ui/icons";
 import { CountUp } from "./count-up";
-import { HourlyChart, METHOD_LABEL, PaymentChart, TopProductsChart } from "./resumen-charts";
+import { FlavorChart, HourlyChart, METHOD_LABEL, PaymentChart, TopProductsChart } from "./resumen-charts";
 
 const dateFmt = new Intl.DateTimeFormat("es-EC", { timeZone: "America/Guayaquil", day: "numeric", month: "short", year: "numeric" });
 const timeFmt = new Intl.DateTimeFormat("es-EC", { timeZone: "America/Guayaquil", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
@@ -117,8 +118,11 @@ function Kpi({
 async function Dashboard({ preset, nowMs }: { preset: Preset; nowMs: number }) {
   const range = presetRange(preset, nowMs);
   let d;
+  let reorderCount = 0;
   try {
-    d = await getDashboard({ db }, range);
+    d = await getDashboard({ db, now: () => nowMs }, range);
+    // Aviso opcional: si la sugerencia falla, el resumen sigue sin él.
+    reorderCount = await getReorderSuggestions({ db }, nowMs).then((r) => r.length, () => 0);
   } catch (e) {
     console.error("resumen falló", e);
     return <ErrorState title="No pudimos cargar el resumen" description="Pulsa Actualizar o inténtalo de nuevo en unos segundos." />;
@@ -186,6 +190,21 @@ async function Dashboard({ preset, nowMs }: { preset: Preset; nowMs: number }) {
               </Section>
             </div>
           </div>
+
+          <Section title="Ventas por sabor">
+            {d.byFlavor.length ? (
+              <>
+                {d.iceCreamOfTheDay && (
+                  <p className="mb-4 text-sm text-muted">
+                    Helado del día (últimos 7 días): <strong className="text-ink">{d.iceCreamOfTheDay.name}</strong>
+                  </p>
+                )}
+                <FlavorChart rows={d.byFlavor} />
+              </>
+            ) : (
+              <p className="text-muted">Sin ventas de sabores en el periodo.</p>
+            )}
+          </Section>
         </>
       )}
 
@@ -209,8 +228,14 @@ async function Dashboard({ preset, nowMs }: { preset: Preset; nowMs: number }) {
               ))}
             </ul>
           )}
+          {reorderCount > 0 && (
+            <p role="status" className="mt-3 rounded-md border border-warning bg-warning-bg p-2 text-sm font-semibold text-warning">
+              <span aria-hidden>⚠ </span>
+              {reorderCount} {reorderCount === 1 ? "insumo necesita reposición" : "insumos necesitan reposición"} según el consumo reciente.
+            </p>
+          )}
           <p className="mt-3">
-            <Link href="/panel/inventario" className={linkCls}>Ver inventario</Link>
+            <Link href="/panel/inventario" className={linkCls}>{reorderCount > 0 ? "Ver sugerencia de reposición" : "Ver inventario"}</Link>
           </p>
         </Section>
 

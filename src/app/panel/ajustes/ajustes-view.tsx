@@ -112,6 +112,19 @@ export function AjustesView({ initial }: { initial: SettingsForm }) {
           </p>
         </Section>
 
+        <Section title="Inventario" description="Sugerencia de reposición de insumos.">
+          <Field
+            label="Días de cobertura a reponer"
+            hint="Entero de 1 a 60. La sugerencia calcula cuánto comprar para cubrir estos días al ritmo de consumo de las últimas 2 semanas."
+            inputMode="numeric"
+            maxLength={2}
+            {...props("reorder_cover_days")}
+          />
+          <p role="note" className={notice}>
+            Se usa en el tablero de Inventario y en el aviso del Resumen. No cambia el stock ni las ventas.
+          </p>
+        </Section>
+
         <Section title="Facturación" description="Datos del emisor que se imprimen en cada factura.">
           <p role="note" className={notice}>
             <strong>Datos de demostración: RUC ficticio, sin validez tributaria.</strong>
