@@ -7,6 +7,12 @@ import { cn } from "@/components/ui/cn";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/feedback";
 import { formatCents } from "@/components/ui/format";
+import { AnimatedNumber } from "@/components/ui/animated-number";
+import { flyTo } from "@/components/ui/celebrate";
+import { BagIcon, SearchIcon } from "@/components/ui/icons";
+import { INDICATOR_BASE, useSlidingIndicator } from "@/components/ui/use-sliding-indicator";
+import { ProductVisual } from "@/components/product-visual";
+import { productVisual } from "@/components/product-visual-data";
 import type { PosCatalog, PosProduct } from "@/lib/services/pos-catalog";
 import {
   addToCart,
@@ -47,6 +53,14 @@ export function PosView({ catalog }: { catalog: PosCatalog }) {
   const [payKey, setPayKey] = useState("");
 
   const allProducts = useMemo(() => catalog.categories.flatMap((c) => c.products), [catalog]);
+  // Tipo de categoría y foto por producto: eligen la ilustración y la miniatura del pedido.
+  const kindById = useMemo(
+    () => new Map(catalog.categories.flatMap((c) => c.products.map((p) => [p.id, c.kind] as const))),
+    [catalog],
+  );
+  const productById = useMemo(() => new Map(allProducts.map((p) => [p.id, p])), [allProducts]);
+  const [bump, setBump] = useState(0);
+  const { listRef: chipsRef, indRef: chipInd } = useSlidingIndicator<HTMLDivElement>(categoryId);
 
   // El catálogo cambia tras vender o refrescar: se reajustan topes y se avisa si se recortó algo.
   const [seenCatalog, setSeenCatalog] = useState(catalog);
@@ -96,10 +110,16 @@ export function PosView({ catalog }: { catalog: PosCatalog }) {
     return filterProducts(pool, query);
   }, [allProducts, catalog.categories, categoryId, query]);
 
-  function add(p: PosProduct) {
+  function add(p: PosProduct, from?: HTMLElement) {
     setNotice(null);
     setCart((c) => addToCart(c, p));
     setAnnounce(`${p.name} agregado al pedido`);
+    // La "bola" vuela hasta el pedido visible (panel lateral o barra inferior) y el contador rebota.
+    const target = [...document.querySelectorAll<HTMLElement>("[data-cart-target]")].find((el) => el.offsetParent !== null);
+    if (from && target) {
+      const color = productVisual(p.name, kindById.get(p.id)).flavor.base;
+      void flyTo(from, target, color, p.imageUrl).then(() => setBump((b) => b + 1));
+    } else setBump((b) => b + 1);
   }
 
   function startNewOrder() {
@@ -125,6 +145,7 @@ export function PosView({ catalog }: { catalog: PosCatalog }) {
       promoNames={promoNames}
       ivaBps={catalog.ivaBps}
       customer={customer}
+      visualOf={(id) => ({ imageUrl: productById.get(id)?.imageUrl ?? null, kind: kindById.get(id) })}
       onChangeCustomer={() => setCustomerOpen(true)}
       onDelta={(id, d) => setCart((c) => changeQty(c, id, d))}
       onRemove={(id) => setCart((c) => removeItem(c, id))}
@@ -135,47 +156,64 @@ export function PosView({ catalog }: { catalog: PosCatalog }) {
 
   return (
     <>
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+      <div className="flex flex-col gap-4 max-lg:pb-20 lg:flex-row lg:items-start">
         <section aria-labelledby="pos-titulo" className="flex min-w-0 flex-1 flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h1 id="pos-titulo" className="text-2xl font-bold">
+            <h1 id="pos-titulo" className="font-display text-3xl font-semibold tracking-[-0.02em]">
               Punto de venta
             </h1>
             <div className="relative w-full sm:w-80">
               <label htmlFor="pos-buscar" className="sr-only">
                 Buscar producto
               </label>
+              <SearchIcon className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
               <input
                 id="pos-buscar"
                 ref={searchRef}
                 type="search"
                 autoComplete="off"
-                placeholder="Buscar producto…  ( / )"
+                placeholder="Buscar producto…"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                className="min-h-11 w-full rounded-md border border-line-strong bg-surface px-3 text-base text-ink placeholder:text-muted focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-focus"
+                className="min-h-12 w-full rounded-pill border border-line-strong bg-surface pl-11 pr-12 text-base text-ink shadow-1 placeholder:text-muted focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-focus"
               />
+              <kbd aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded-md border border-line bg-surface-2 px-2 py-0.5 font-sans text-sm text-muted">
+                /
+              </kbd>
             </div>
           </div>
 
-          <div role="tablist" aria-label="Categorías" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-            {[{ id: ALL, name: "Todas" }, ...catalog.categories].map((c) => (
+          <div ref={chipsRef} role="tablist" aria-label="Categorías" className="relative -mx-1 flex gap-1.5 overflow-x-auto pb-2.5 pl-1 pr-10 [mask-image:linear-gradient(to_right,#000_calc(100%-2.5rem),transparent)] [scrollbar-width:none]">
+            {[{ id: ALL, name: "Todas", kind: "", products: [] as PosProduct[] }, ...catalog.categories].map((c) => (
               <button
                 key={c.id}
                 type="button"
                 role="tab"
                 aria-selected={categoryId === c.id}
+                data-active={categoryId === c.id}
                 onClick={() => setCategoryId(c.id)}
                 className={cn(
-                  "min-h-11 shrink-0 rounded-pill border px-4 font-semibold focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus",
+                  "press inline-flex min-h-12 shrink-0 items-center gap-2 rounded-pill border pl-1.5 pr-4 font-semibold focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus",
+                  c.id === ALL && "pl-4",
                   categoryId === c.id
-                    ? "border-primary bg-primary text-on-primary"
-                    : "border-line-strong bg-surface text-ink hover:bg-surface-2",
+                    ? "border-primary-brand bg-brand-1-soft text-primary-text"
+                    : "border-line bg-surface text-ink hover:border-line-strong hover:bg-surface-2",
                 )}
               >
+                {c.products[0] && (
+                  <span className="rounded-full bg-surface">
+                    <ProductVisual name={c.products[0].name} categoryKind={c.kind} className="size-9" />
+                  </span>
+                )}
                 {c.name}
               </button>
             ))}
+            <span
+              ref={chipInd}
+              aria-hidden
+              className="vp-indicator pointer-events-none absolute bottom-0 left-0 h-1 origin-left rounded-pill bg-brand-1 opacity-0"
+              style={{ width: INDICATOR_BASE }}
+            />
           </div>
 
           {notice && (
@@ -203,24 +241,33 @@ export function PosView({ catalog }: { catalog: PosCatalog }) {
               }
             />
           ) : (
-            <ProductGrid products={visible} qtyInCart={qtyInCart} onAdd={add} />
+            <ProductGrid products={visible} qtyInCart={qtyInCart} kindOf={(p) => kindById.get(p.id)} onAdd={add} />
           )}
         </section>
 
         <aside
           aria-label="Pedido actual"
-          className="hidden w-96 shrink-0 rounded-lg border border-line bg-surface p-4 shadow-1 lg:sticky lg:top-4 lg:block lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto"
+          className="hidden w-96 shrink-0 rounded-[1.75rem] border border-line bg-surface p-4 shadow-lift lg:sticky lg:top-4 lg:block lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto"
         >
-          <h2 className="mb-3 font-display text-xl font-bold">Pedido</h2>
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="font-display text-2xl font-semibold">Pedido</h2>
+            <CartBadge count={count} bump={bump} />
+          </div>
           {cartPanel}
         </aside>
       </div>
 
       {/* Celular/tablet vertical: barra inferior que abre el pedido como hoja. */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface p-3 shadow-3 lg:hidden">
-        <Button size="lg" className="w-full justify-between" onClick={() => setSheetOpen(true)}>
-          <span>Ver pedido ({count})</span>
-          <span>{totals ? formatCents(totals.totalCents) : "$0,00"}</span>
+      <div className="fixed inset-x-0 bottom-[3.6rem] z-30 px-3 pb-2 md:bottom-0 md:pb-3 lg:hidden">
+        <Button size="lg" className="w-full justify-between rounded-pill pl-2 shadow-lift" onClick={() => setSheetOpen(true)}>
+          <span className="flex items-center gap-3">
+            <CartBadge count={count} bump={bump} inverted />
+            Ver pedido
+            <span className="sr-only">({count})</span>
+          </span>
+          <span className="font-display text-xl">
+            <AnimatedNumber value={totals?.totalCents ?? 0} format={formatCents} />
+          </span>
         </Button>
       </div>
 
@@ -232,6 +279,7 @@ export function PosView({ catalog }: { catalog: PosCatalog }) {
         open={sheetOpen}
         onClose={() => setSheetOpen(false)}
         title="Pedido"
+        sheet
         className="max-h-[92dvh] max-sm:mb-0 max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none overflow-y-auto"
       >
         {sheetOpen && cartPanel}
@@ -280,5 +328,33 @@ export function PosView({ catalog }: { catalog: PosCatalog }) {
         </div>
       </Dialog>
     </>
+  );
+}
+
+/** Contador del pedido: recibe la "bola" que vuela y rebota al llegar. */
+function CartBadge({ count, bump, inverted = false }: { count: number; bump: number; inverted?: boolean }) {
+  return (
+    <span
+      data-cart-target
+      aria-hidden
+      className={cn(
+        "relative inline-flex size-11 items-center justify-center rounded-full",
+        inverted ? "bg-on-primary/15 text-on-primary" : "bg-brand-1-soft text-primary-text",
+      )}
+    >
+      <BagIcon />
+      {count > 0 && (
+        <span
+          key={bump}
+          className={cn(
+            "vp-bump absolute -right-1 -top-1 inline-flex min-w-6 items-center justify-center rounded-pill px-1.5 font-display text-sm font-bold leading-6",
+            inverted ? "bg-accent text-on-accent" : "bg-primary text-on-primary",
+          )}
+          data-num
+        >
+          {count}
+        </span>
+      )}
+    </span>
   );
 }

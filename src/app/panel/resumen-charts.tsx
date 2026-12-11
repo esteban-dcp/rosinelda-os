@@ -27,8 +27,12 @@ export function TopProductsChart({ rows }: { rows: DashboardData["topProducts"] 
               <strong>{r.qty}</strong> u · {formatCents(r.revenueCents)}
             </span>
           </div>
-          <div className="mt-1 h-3 rounded-pill bg-surface-2" aria-hidden>
-            <div className="h-full rounded-pill bg-brand-1" style={{ width: `${Math.max((r.qty / max) * 100, 2)}%` }} />
+          <div className="mt-1.5 h-3.5 rounded-pill bg-surface-2" aria-hidden>
+            {/* La barra crece al aparecer con scaleX (vp-grow-x), escalonada por puesto */}
+            <div
+              className="vp-grow-x h-full rounded-pill bg-brand-1"
+              style={{ width: `${Math.max((r.qty / max) * 100, 2)}%`, ["--i" as string]: i }}
+            />
           </div>
         </li>
       ))}
@@ -47,9 +51,15 @@ export function PaymentChart({ rows, total }: { rows: DashboardData["byPayment"]
   const summary = rows.map((r) => `${METHOD_LABEL[r.method]} ${formatCents(r.totalCents)} (${pct(r.totalCents, total)})`).join(", ");
   return (
     <div>
-      <div role="img" aria-label={`Total por forma de pago: ${summary}`} className="flex h-6 overflow-hidden rounded-pill border border-line-strong bg-surface-2">
-        {rows.map((r) =>
-          r.totalCents > 0 ? <div key={r.method} style={{ width: `${(r.totalCents / total) * 100}%`, background: SEG_STYLE[r.method] }} /> : null,
+      <div role="img" aria-label={`Total por forma de pago: ${summary}`} className="flex h-7 overflow-hidden rounded-pill border border-line-strong bg-surface-2">
+        {rows.map((r, i) =>
+          r.totalCents > 0 ? (
+            <div
+              key={r.method}
+              className="vp-grow-x"
+              style={{ width: `${(r.totalCents / total) * 100}%`, background: SEG_STYLE[r.method], ["--i" as string]: i * 2 }}
+            />
+          ) : null,
         )}
       </div>
       <ul className="mt-4 flex flex-col gap-2">
@@ -90,7 +100,17 @@ export function HourlyChart({ rows }: { rows: DashboardData["byHour"] }) {
         {rows.map((r) => {
           const h = r.totalCents > 0 ? Math.max(((H - PAD_B - PAD_T) * r.totalCents) / max, 3) : 0;
           return (
-            <rect key={r.hour} x={r.hour * slot + 3} y={H - PAD_B - h} width={slot - 6} height={h} rx="2" fill="var(--brand-1)">
+            <rect
+              key={r.hour}
+              className="vp-grow-y"
+              style={{ ["--i" as string]: r.hour }}
+              x={r.hour * slot + 3}
+              y={H - PAD_B - h}
+              width={slot - 6}
+              height={h}
+              rx="3"
+              fill="var(--brand-1)"
+            >
               <title>{`${hourLabel(r.hour)}: ${formatCents(r.totalCents)} (${r.count})`}</title>
             </rect>
           );

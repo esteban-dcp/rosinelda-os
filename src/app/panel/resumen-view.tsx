@@ -5,19 +5,27 @@ import { formatCents } from "@/components/ui/format";
 import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/lib/db/client";
 import { getDashboard, guayaquilDay, PRESETS, PRESET_LABEL, presetRange, type Preset } from "@/lib/services/dashboard";
+import { VibeSeal } from "@/components/brand/vibe-seal";
+import { CheckIcon } from "@/components/ui/icons";
+import { CountUp } from "./count-up";
 import { HourlyChart, METHOD_LABEL, PaymentChart, TopProductsChart } from "./resumen-charts";
 
 const dateFmt = new Intl.DateTimeFormat("es-EC", { timeZone: "America/Guayaquil", day: "numeric", month: "short", year: "numeric" });
 const timeFmt = new Intl.DateTimeFormat("es-EC", { timeZone: "America/Guayaquil", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
 
-const card = "rounded-lg border border-line bg-surface p-4 shadow-1";
+const card = "vp-rise rounded-[1.4rem] border border-line bg-surface p-5 shadow-1";
 const linkCls = "font-semibold text-primary-text underline";
 
 export function ResumenView({ preset, nowMs }: { preset: Preset; nowMs: number }) {
   return (
     <>
-      <h1 className="mb-1 text-2xl font-bold">Resumen</h1>
-      <p className="mb-4 text-sm text-muted">Cifras calculadas sobre las ventas registradas (hora de Guayaquil).</p>
+      <header className="relative mb-6 flex items-center justify-between gap-4 overflow-hidden rounded-[1.75rem] bg-surface-2 px-5 py-5 sm:px-7">
+        <div className="min-w-0">
+          <h1 className="font-display text-4xl font-semibold tracking-[-0.03em]">Resumen</h1>
+          <p className="mt-1 text-muted">Cifras calculadas sobre las ventas registradas (hora de Guayaquil).</p>
+        </div>
+        <VibeSeal size={88} className="hidden -rotate-12 sm:block" />
+      </header>
       <PeriodForm preset={preset} />
       <Suspense key={preset} fallback={<DashSkeleton />}>
         <Dashboard preset={preset} nowMs={nowMs} />
@@ -35,7 +43,7 @@ function PeriodForm({ preset }: { preset: Preset }) {
           {PRESETS.map((p) => (
             <label
               key={p}
-              className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-line-strong bg-surface px-3 font-semibold has-[:checked]:border-primary has-[:checked]:bg-surface-2 has-[:checked]:ring-2 has-[:checked]:ring-primary has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus"
+              className="press inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-pill border border-line-strong bg-surface px-4 font-semibold hover:bg-surface-2 has-[:checked]:border-primary-brand has-[:checked]:bg-brand-1-soft has-[:checked]:text-primary-text has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus"
             >
               <input type="radio" name="periodo" value={p} defaultChecked={p === preset} className="size-4 accent-[var(--primary-strong)]" />
               {PRESET_LABEL[p]}
@@ -45,7 +53,7 @@ function PeriodForm({ preset }: { preset: Preset }) {
       </fieldset>
       <button
         type="submit"
-        className="inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-4 font-semibold text-on-primary shadow-1 hover:brightness-110 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus"
+        className="press inline-flex min-h-11 items-center justify-center rounded-pill bg-primary px-5 font-semibold text-on-primary shadow-2 hover:brightness-110 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus"
       >
         Actualizar
       </button>
@@ -58,12 +66,12 @@ function DashSkeleton() {
     <div role="status" aria-label="Cargando resumen" className="flex flex-col gap-4">
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {Array.from({ length: 4 }, (_, i) => (
-          <Skeleton key={i} className="h-28 w-full" />
+          <Skeleton key={i} className="h-28 w-full rounded-[1.4rem]" />
         ))}
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
-        <Skeleton className="h-64 w-full" />
-        <Skeleton className="h-64 w-full" />
+        <Skeleton className="h-64 w-full rounded-[1.4rem]" />
+        <Skeleton className="h-64 w-full rounded-[1.4rem]" />
       </div>
     </div>
   );
@@ -72,18 +80,36 @@ function DashSkeleton() {
 function Section({ title, children, className }: { title: string; children: ReactNode; className?: string }) {
   return (
     <section className={`${card} ${className ?? ""}`}>
-      <h2 className="mb-3 font-display text-lg font-semibold">{title}</h2>
+      <h2 className="mb-4 font-display text-xl font-semibold">{title}</h2>
       {children}
     </section>
   );
 }
 
-function Kpi({ label, value, children }: { label: string; value: string; children?: ReactNode }) {
+function Kpi({
+  label,
+  value,
+  children,
+  hero = false,
+  i = 0,
+  className = "",
+}: {
+  className?: string;
+  label: string;
+  value: ReactNode;
+  children?: ReactNode;
+  /** La cifra principal (ingresos): en color de marca. */
+  hero?: boolean;
+  i?: number;
+}) {
   return (
-    <div className={card}>
-      <p className="text-sm font-semibold text-muted">{label}</p>
-      <p className="mt-1 font-display text-3xl font-bold tabular-nums">{value}</p>
-      {children && <div className="mt-2 text-sm text-muted">{children}</div>}
+    <div
+      className={`${hero ? "vp-rise rounded-[1.4rem] bg-primary p-5 text-on-primary shadow-lift sm:row-span-2" : card} ${className}`}
+      style={{ animationDelay: `${i * 60}ms` }}
+    >
+      <p className={`text-sm font-semibold ${hero ? "text-on-primary/85" : "text-muted"}`}>{label}</p>
+      <p className={`mt-1 font-display font-bold tracking-tight tabular-nums ${hero ? "text-5xl" : "text-4xl"}`}>{value}</p>
+      {children && <div className={`mt-3 text-sm ${hero ? "text-on-primary/90" : "text-muted"}`}>{children}</div>}
     </div>
   );
 }
@@ -109,8 +135,9 @@ async function Dashboard({ preset, nowMs }: { preset: Preset; nowMs: number }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="font-semibold" aria-live="polite">{PRESET_LABEL[preset]} · {rangeText}</p>
         {d.consistent ? (
-          <p className="rounded-pill bg-success-bg px-3 py-1 text-sm font-semibold text-success">
-            <span aria-hidden>✓ </span>Las cifras coinciden con las ventas registradas
+          <p className="inline-flex items-center gap-1.5 rounded-pill bg-success-bg px-3 py-1 text-sm font-semibold text-success">
+            <CheckIcon width={16} height={16} strokeWidth={2.4} />
+            Las cifras coinciden con las ventas registradas
           </p>
         ) : (
           <p role="alert" className="rounded-pill bg-warning-bg px-3 py-1 text-sm font-semibold text-warning">
@@ -127,17 +154,17 @@ async function Dashboard({ preset, nowMs }: { preset: Preset; nowMs: number }) {
         />
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <Kpi label="Ventas completadas" value={String(s.count)} />
-            <Kpi label="Ingresos (total con IVA)" value={formatCents(s.totalCents)}>
-              <dl className="grid grid-cols-[1fr_auto] gap-x-3 tabular-nums">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[1.4fr_1fr_1fr]">
+            <Kpi hero label="Ingresos (total con IVA)" value={<CountUp value={s.totalCents} kind="cents" />}>
+              <dl className="grid max-w-64 grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 border-t border-on-primary/25 pt-3 tabular-nums">
                 <dt>Subtotal</dt><dd className="text-right">{formatCents(s.subtotalCents)}</dd>
                 <dt>Descuentos</dt><dd className="text-right">−{formatCents(s.discountCents)}</dd>
                 <dt>IVA</dt><dd className="text-right">{formatCents(s.taxCents)}</dd>
               </dl>
             </Kpi>
-            <Kpi label="Ticket promedio" value={formatCents(s.avgTicketCents)} />
-            <Kpi label="Ventas anuladas" value={String(d.voided.count)}>
+            <Kpi i={1} label="Ventas completadas" value={<CountUp value={s.count} />} />
+            <Kpi i={2} label="Ticket promedio" value={<CountUp value={s.avgTicketCents} kind="cents" />} />
+            <Kpi i={3} className="xl:col-span-2" label="Ventas anuladas" value={<CountUp value={d.voided.count} />}>
               {d.voided.count > 0 ? `${formatCents(d.voided.totalCents)} · no incluidas en las cifras` : "Ninguna en el periodo"}
             </Kpi>
           </div>
@@ -146,18 +173,19 @@ async function Dashboard({ preset, nowMs }: { preset: Preset; nowMs: number }) {
             <Section title="Más vendidos">
               {d.topProducts.length ? <TopProductsChart rows={d.topProducts} /> : <p className="text-muted">Sin ventas de productos.</p>}
             </Section>
-            <Section title="Forma de pago">
-              {s.totalCents > 0 ? (
-                <PaymentChart rows={d.byPayment} total={s.totalCents} />
-              ) : (
-                <p className="text-muted">Sin ingresos en el periodo.</p>
-              )}
-            </Section>
+            <div className="flex flex-col gap-4">
+              <Section title="Forma de pago">
+                {s.totalCents > 0 ? (
+                  <PaymentChart rows={d.byPayment} total={s.totalCents} />
+                ) : (
+                  <p className="text-muted">Sin ingresos en el periodo.</p>
+                )}
+              </Section>
+              <Section title="Ventas por hora">
+                <HourlyChart rows={d.byHour} />
+              </Section>
+            </div>
           </div>
-
-          <Section title="Ventas por hora">
-            <HourlyChart rows={d.byHour} />
-          </Section>
         </>
       )}
 
@@ -193,7 +221,7 @@ async function Dashboard({ preset, nowMs }: { preset: Preset; nowMs: number }) {
             <ul className="flex flex-col divide-y divide-line">
               {d.recentSales.map((r) => (
                 <li key={r.saleId}>
-                  <Link href={`/panel/facturas/${r.invoiceId}`} className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 py-2 hover:bg-surface-2">
+                  <Link href={`/panel/facturas/${r.invoiceId}`} className="-mx-2 flex min-h-11 flex-wrap items-center justify-between gap-x-3 rounded-[0.9rem] px-2 py-2 transition-colors duration-[var(--dur-1)] hover:bg-surface-2">
                     <span className="font-mono font-semibold text-primary-text underline">{r.numberLabel}</span>
                     <span className="font-bold tabular-nums">{formatCents(r.totalCents)}</span>
                     <span className="w-full text-sm text-muted">

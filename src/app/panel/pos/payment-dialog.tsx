@@ -1,13 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { ErrorState } from "@/components/ui/feedback";
 import { Field } from "@/components/ui/field";
 import { formatCents } from "@/components/ui/format";
 import { cn } from "@/components/ui/cn";
+import { AnimatedNumber } from "@/components/ui/animated-number";
+import { burst } from "@/components/ui/celebrate";
+import { CardIcon, CashIcon, CheckIcon, TransferIcon } from "@/components/ui/icons";
 import type { Totals } from "@/lib/domain/totals";
 import { checkout } from "./actions";
 import { centsToInput, changeFor, parseCash, QUICK_BILLS_CENTS, REFERENCE_RE, toCheckoutLines, type Cart } from "./cart";
@@ -19,10 +22,10 @@ type Phase =
   | { name: "done"; result: CheckoutResult }
   | { name: "neterr" };
 
-const METHODS: { id: PaymentMethod; label: string; icon: string }[] = [
-  { id: "efectivo", label: "Efectivo", icon: "💵" },
-  { id: "tarjeta", label: "Tarjeta", icon: "💳" },
-  { id: "transferencia", label: "Transferencia", icon: "🏦" },
+const METHODS: { id: PaymentMethod; label: string; Icon: typeof CashIcon }[] = [
+  { id: "efectivo", label: "Efectivo", Icon: CashIcon },
+  { id: "tarjeta", label: "Tarjeta", Icon: CardIcon },
+  { id: "transferencia", label: "Transferencia", Icon: TransferIcon },
 ];
 
 type Props = {
@@ -42,7 +45,7 @@ type Props = {
 export function PaymentDialog({ open, onClose, ...rest }: Props) {
   const [closable, setClosable] = useState(true);
   return (
-    <Dialog open={open} onClose={closable ? onClose : undefined} title="Cobrar pedido" className="max-w-xl">
+    <Dialog open={open} onClose={closable ? onClose : undefined} title="Cobrar pedido" sheet className="max-w-xl max-sm:mb-0 max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none max-h-[94dvh] overflow-y-auto">
       {open && <Body {...rest} onClose={onClose} onClosable={setClosable} />}
     </Dialog>
   );
@@ -146,9 +149,11 @@ function Body({
         void submit();
       }}
     >
-      <p className="flex items-baseline justify-between rounded-md bg-surface-2 p-3" aria-live="polite">
+      <p className="flex items-baseline justify-between rounded-[1.25rem] bg-brand-1-soft px-4 py-3" aria-live="polite">
         <span className="font-semibold">Total a cobrar</span>
-        <span className="font-display text-3xl font-bold text-primary-text">{formatCents(total)}</span>
+        <span className="font-display text-4xl font-bold tracking-tight text-primary-text" data-num>
+          {formatCents(total)}
+        </span>
       </p>
 
       <fieldset className="flex flex-col gap-2" disabled={busy}>
@@ -158,7 +163,7 @@ function Body({
             <label
               key={m.id}
               className={cn(
-                "flex min-h-20 cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-line-strong bg-surface p-2 text-center font-semibold has-checked:border-primary has-checked:bg-primary has-checked:text-on-primary has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus",
+                "press group relative flex min-h-22 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-[1.1rem] border-2 border-line bg-surface p-2 text-center font-semibold hover:border-line-strong has-checked:border-primary has-checked:bg-primary has-checked:text-on-primary has-checked:shadow-2 has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus",
               )}
             >
               <input
@@ -169,10 +174,13 @@ function Body({
                 onChange={() => setMethod(m.id)}
                 className="sr-only"
               />
-              <span aria-hidden className="text-2xl">
-                {m.icon}
-              </span>
+              <m.Icon width={28} height={28} className="transition-transform duration-[var(--dur-3)] ease-[var(--e-bouncy)] group-has-checked:scale-110 group-has-checked:-rotate-6 motion-reduce:transition-none" />
               {m.label}
+              {method === m.id && (
+                <span aria-hidden className="vp-pop absolute right-1.5 top-1.5 inline-flex size-6 items-center justify-center rounded-full bg-on-primary text-primary-text">
+                  <CheckIcon width={16} height={16} strokeWidth={2.6} />
+                </span>
+              )}
             </label>
           ))}
         </div>
@@ -192,19 +200,24 @@ function Body({
           />
           <div className="flex flex-wrap gap-2" role="group" aria-label="Billetes rápidos">
             {QUICK_BILLS_CENTS.map((c) => (
-              <Button key={c} variant="secondary" disabled={busy} onClick={() => setCashText(centsToInput(c))}>
+              <Button key={c} variant="secondary" disabled={busy} onClick={() => setCashText(centsToInput(c))} className="min-w-16 rounded-pill font-display text-lg">
                 ${c / 100}
               </Button>
             ))}
-            <Button variant="secondary" disabled={busy} onClick={() => setCashText(centsToInput(total))}>
+            <Button variant="secondary" disabled={busy} onClick={() => setCashText(centsToInput(total))} className="rounded-pill">
               Exacto
             </Button>
           </div>
-          <p aria-live="polite" className="text-lg font-bold">
+          <p aria-live="polite" className="min-h-12 text-lg font-bold">
             {received === null ? (
               <span className="text-muted">Ingrese el efectivo recibido.</span>
             ) : change !== null ? (
-              <span className="text-success">Vuelto: {formatCents(change)}</span>
+              <span className="vp-rise inline-flex items-baseline gap-2 rounded-pill bg-success-bg px-4 py-2 text-success">
+                Vuelto:{" "}
+                <span className="font-display text-2xl">
+                  <AnimatedNumber value={change} format={formatCents} />
+                </span>
+              </span>
             ) : (
               <span className="text-error">Faltan {formatCents(total - received)}</span>
             )}
@@ -265,7 +278,7 @@ function Body({
         </div>
       )}
 
-      <Button type="submit" size="lg" loading={busy} disabled={!valid}>
+      <Button type="submit" size="lg" loading={busy} disabled={!valid} className="vp-sheen min-h-16 text-xl">
         {method === "transferencia" && !confirmed ? "Registrar transferencia pendiente" : `Cobrar ${formatCents(total)}`}
       </Button>
       <Button variant="ghost" onClick={onClose} disabled={busy}>
@@ -279,28 +292,36 @@ function Result({ result, onRetry, onClose }: { result: CheckoutResult; onRetry:
   if (result.ok) {
     return (
       <>
-        <div role="status" className="flex flex-col gap-1 rounded-md bg-success-bg p-4 text-success">
-          <p className="font-display text-2xl font-bold">Venta registrada</p>
-          <p className="text-lg font-semibold">Factura {result.invoiceLabel}</p>
-          {result.replayed && (
-            <p className="text-sm font-normal">Venta ya registrada, factura {result.invoiceLabel}</p>
-          )}
-        </div>
-        <dl className="flex flex-col gap-1">
-          <div className="flex justify-between">
-            <dt className="text-muted">Total cobrado</dt>
-            <dd className="text-xl font-bold">{formatCents(result.totalCents)}</dd>
+        <Celebration>
+          <div role="status" className="flex flex-col items-center gap-1 text-center">
+            <span aria-hidden className="vp-pop mb-2 inline-flex size-16 items-center justify-center rounded-full bg-success text-success-bg shadow-2">
+              <CheckIcon width={34} height={34} strokeWidth={2.6} />
+            </span>
+            <p className="font-display text-2xl font-semibold text-success">¡Venta registrada!</p>
+            <p className="mt-2 text-xs font-bold uppercase tracking-[0.16em] text-muted">Factura</p>
+            <p className="vp-rise font-display text-4xl font-bold tracking-tight text-ink sm:text-5xl" data-num>
+              {result.invoiceLabel}
+            </p>
+            {result.replayed && (
+              <p className="mt-1 text-sm text-muted">Venta ya registrada, factura {result.invoiceLabel}</p>
+            )}
+          </div>
+        </Celebration>
+        <dl className={cn("grid gap-2", result.method === "efectivo" && "grid-cols-2")}>
+          <div className="flex items-baseline justify-between gap-3 rounded-[1.1rem] bg-surface-2 p-3 has-[+div]:block">
+            <dt className="text-sm text-muted">Total cobrado</dt>
+            <dd className="font-display text-2xl font-bold" data-num>{formatCents(result.totalCents)}</dd>
           </div>
           {result.method === "efectivo" && (
-            <div className="flex justify-between">
-              <dt className="text-muted">Vuelto</dt>
-              <dd className="text-xl font-bold">{formatCents(result.changeCents)}</dd>
+            <div className="rounded-[1.1rem] bg-success-bg p-3 text-success">
+              <dt className="text-sm">Vuelto</dt>
+              <dd className="font-display text-2xl font-bold" data-num>{formatCents(result.changeCents)}</dd>
             </div>
           )}
         </dl>
         <Link
           href={`/panel/facturas/${result.invoiceId}`}
-          className="inline-flex min-h-14 items-center justify-center rounded-md border border-line-strong bg-surface px-6 text-lg font-semibold text-ink hover:bg-surface-2 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus"
+          className="press inline-flex min-h-14 items-center justify-center rounded-[0.95rem] border border-line-strong bg-surface px-6 text-lg font-semibold text-ink hover:border-ink hover:bg-surface-2 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus"
         >
           Ver / imprimir factura
         </Link>
@@ -315,7 +336,13 @@ function Result({ result, onRetry, onClose }: { result: CheckoutResult; onRetry:
     case "pendiente":
       return (
         <>
-          <div role="alert" className={cn("flex flex-col gap-1 rounded-md p-4", result.kind === "rechazado" ? "bg-error-bg text-error" : "bg-warning-bg text-warning")}>
+          <div
+            role="alert"
+            className={cn(
+              "flex flex-col gap-1 rounded-[1.25rem] p-4",
+              result.kind === "rechazado" ? "vp-shake bg-error-bg text-error" : "vp-rise bg-warning-bg text-warning",
+            )}
+          >
             <p className="font-display text-2xl font-bold">
               {result.kind === "rechazado" ? "Pago rechazado" : "Pago pendiente"}
             </p>
@@ -383,4 +410,17 @@ function Result({ result, onRetry, onClose }: { result: CheckoutResult; onRetry:
         </>
       );
   }
+}
+
+/** Envoltorio que lanza las chispas una vez al montarse (venta cerrada). */
+function Celebration({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (ref.current) burst(ref.current);
+  }, []);
+  return (
+    <div ref={ref} className="relative py-2">
+      {children}
+    </div>
+  );
 }

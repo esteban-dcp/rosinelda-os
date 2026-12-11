@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useMemo, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { ProductVisual } from "@/components/product-visual";
 import { EmptyState } from "@/components/ui/feedback";
 import { formatCents } from "@/components/ui/format";
 import { cn } from "@/components/ui/cn";
@@ -160,9 +161,7 @@ export function CatalogoView({
                       {p.imageUrl ? (
                         <Image src={p.imageUrl} alt={`Foto de ${p.name}`} fill sizes="80px" unoptimized className="object-cover" />
                       ) : (
-                        <span aria-hidden className="flex size-full items-center justify-center text-2xl text-muted">
-                          {p.name.charAt(0).toUpperCase()}
-                        </span>
+                        <ProductVisual name={p.name} categoryKind={c.kind} className="size-full" />
                       )}
                     </div>
                     <div className="flex min-w-0 flex-1 flex-col gap-1">

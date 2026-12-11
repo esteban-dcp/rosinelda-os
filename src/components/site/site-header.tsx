@@ -3,22 +3,32 @@ import { BrandMark } from "@/components/brand/brand-mark";
 
 const NAV = [
   { href: "/#nosotros", label: "Nosotros" },
-  { href: "/#menu", label: "Menú" },
-  { href: "/#galeria", label: "Galería" },
+  { href: "/#menu", label: "Carta" },
+  { href: "/#galeria", label: "Antojos" },
   { href: "/#visitanos", label: "Visítanos" },
 ];
 
+// Subrayado de crema que crece desde el centro al pasar el cursor (transform, no ancho).
 const linkCls =
-  "inline-flex min-h-11 items-center rounded-pill px-3 text-base font-semibold text-ink transition-colors hover:bg-surface-2 hover:text-primary-text";
+  "group relative inline-flex min-h-11 items-center px-3 text-base font-semibold text-ink transition-colors duration-[var(--dur-1)] hover:text-primary-text";
+const underline =
+  "pointer-events-none absolute inset-x-3 bottom-1.5 h-[3px] origin-center scale-x-0 rounded-pill bg-brand-1 transition-transform duration-[var(--dur-2)] ease-[var(--e-spring)] group-hover:scale-x-100 group-focus-visible:scale-x-100 motion-reduce:transition-none";
 
+/**
+ * Cabecera fija que se compacta al bajar: el fondo aparece y el logo se encoge
+ * (CSS scroll-driven en motion.css; sin soporte, fondo sólido desde el principio).
+ */
 export function SiteHeader() {
   return (
-    <header className="sticky top-0 z-40 border-b border-line bg-surface/90 backdrop-blur supports-[backdrop-filter]:bg-surface/80">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2">
-        <Link href="/" className="flex items-center gap-3 rounded-md" aria-label="La Rosinelda, inicio">
-          <BrandMark size={48} variant="mark" className="size-12 rounded-full" />
-          <span className="hidden font-display text-xl font-semibold leading-none text-primary-text sm:block">
-            La Rosinelda
+    <header className="sticky top-0 z-40">
+      <div aria-hidden className="sd-header-bg absolute inset-0 border-b border-line bg-surface/90 shadow-1 backdrop-blur-md" />
+      <div className="relative mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2">
+        <Link href="/" className="press flex items-center gap-3 rounded-pill pr-2" aria-label="La Rosinelda, inicio">
+          <span className="sd-header-logo inline-flex origin-left">
+            <BrandMark size={52} variant="mark" className="size-13 rounded-full shadow-2" />
+          </span>
+          <span className="hidden font-display text-2xl font-semibold italic leading-none tracking-tight text-primary-text sm:block">
+            Rosinelda
           </span>
         </Link>
         <nav aria-label="Secciones" className="hidden md:block">
@@ -27,6 +37,7 @@ export function SiteHeader() {
               <li key={n.href}>
                 <Link href={n.href} className={linkCls}>
                   {n.label}
+                  <span aria-hidden className={underline} />
                 </Link>
               </li>
             ))}
@@ -34,17 +45,18 @@ export function SiteHeader() {
         </nav>
         <Link
           href="/login"
-          className="inline-flex min-h-11 items-center rounded-md border border-line-strong px-4 text-base font-semibold text-ink transition hover:bg-surface-2 active:scale-[0.98]"
+          className="press inline-flex min-h-11 items-center rounded-pill border-2 border-ink/80 px-4 text-sm font-bold uppercase tracking-wider text-ink hover:bg-ink hover:text-surface"
         >
-          Acceso personal
+          Personal
         </Link>
       </div>
-      <nav aria-label="Secciones (móvil)" className="border-t border-line md:hidden">
-        <ul className="mx-auto flex max-w-6xl justify-between px-2">
+      <nav aria-label="Secciones (móvil)" className="relative md:hidden">
+        <ul className="mx-auto flex max-w-6xl justify-between gap-1 overflow-x-auto px-2 pb-1">
           {NAV.map((n) => (
             <li key={n.href}>
               <Link href={n.href} className={linkCls + " px-2.5 text-[0.95rem]"}>
                 {n.label}
+                <span aria-hidden className={underline} />
               </Link>
             </li>
           ))}

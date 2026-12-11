@@ -1,27 +1,34 @@
 import Image from "next/image";
 import { Reveal } from "@/components/brand/motion";
-import { formatCents } from "@/components/ui/format";
+import { ProductVisual } from "@/components/product-visual";
 import { EmptyState } from "@/components/ui/feedback";
 import { getPublicMenu } from "@/lib/services/public-site-data";
 import type { PublicCategory, PublicProduct } from "@/lib/services/public-site";
 import { productAlt } from "@/lib/site-media";
+import { MenuFilter } from "./menu-filter";
+import { Price } from "./price";
 
 const slug = (s: string) =>
   s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 
-function Price({ cents }: { cents: number }) {
-  return <span className="font-display text-xl font-semibold text-primary-text">{formatCents(cents)}</span>;
+/** Etiqueta de precio pegada sobre la foto: al pasar el cursor "salta" y se endereza. */
+function PriceTag({ cents }: { cents: number }) {
+  return (
+    <span className="absolute bottom-3 right-3 inline-flex -rotate-6 items-center rounded-[0.9rem] bg-surface px-3 py-2 text-2xl text-primary-text shadow-lift transition-transform duration-[var(--dur-3)] ease-[var(--e-bouncy)] group-hover:-translate-y-1.5 group-hover:rotate-0 group-hover:scale-110 motion-reduce:transition-none">
+      <Price cents={cents} />
+    </span>
+  );
 }
 
-/** Categorías con fotos: tarjetas con foto protagonista; el primero destaca. */
+/** Categorías con fotos: la primera es protagonista; el resto alterna alturas para romper la cuadrícula. */
 function PhotoGrid({ items }: { items: PublicProduct[] }) {
   return (
     <ul className="grid grid-cols-1 gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
       {items.map((p, i) => (
-        <li key={p.id} className={i === 0 ? "sm:col-span-2 lg:col-span-2 lg:row-span-1" : undefined}>
-          <Reveal delayMs={(i % 3) * 70}>
-            <article className="group">
-              <div className="overflow-hidden rounded-lg bg-surface-2 shadow-2">
+        <li key={p.id} className={i === 0 ? "sm:col-span-2" : i % 3 === 0 ? "lg:translate-y-6" : undefined}>
+          <Reveal delayMs={(i % 3) * 70} className="h-full">
+            <article className="group flex h-full flex-col">
+              <div className="relative overflow-hidden rounded-[1.75rem] bg-surface-2 shadow-2 transition-shadow duration-[var(--dur-3)] group-hover:shadow-lift">
                 {p.imageUrl ? (
                   <Image
                     src={p.imageUrl}
@@ -33,19 +40,21 @@ function PhotoGrid({ items }: { items: PublicProduct[] }) {
                         ? "(min-width: 1024px) 760px, (min-width: 640px) 90vw, 100vw"
                         : "(min-width: 1024px) 360px, (min-width: 640px) 45vw, 100vw"
                     }
-                    className={`w-full object-cover transition-transform duration-500 motion-reduce:transition-none group-hover:scale-[1.03] ${
+                    className={`w-full object-cover transition-transform duration-[var(--dur-4)] ease-[var(--e-out)] group-hover:scale-[1.06] motion-reduce:transition-none ${
                       i === 0 ? "aspect-[4/3] sm:aspect-[16/9]" : "aspect-[4/3]"
                     }`}
                   />
                 ) : (
-                  <div className="aspect-[4/3] bg-surface-2" aria-hidden />
+                  <div className="flex aspect-[4/3] items-center justify-center bg-brand-1-soft">
+                    <ProductVisual name={p.name} className="size-40" />
+                  </div>
                 )}
+                <PriceTag cents={p.priceCents} />
               </div>
-              <div className="mt-3 flex items-baseline justify-between gap-4">
-                <h4 className="font-display text-xl font-semibold">{p.name}</h4>
-                <Price cents={p.priceCents} />
-              </div>
-              {p.description && <p className="mt-1 text-muted">{p.description}</p>}
+              <h4 className={`mt-4 font-display font-semibold leading-tight tracking-[-0.02em] ${i === 0 ? "text-3xl" : "text-2xl"}`}>
+                {p.name}
+              </h4>
+              {p.description && <p className="mt-1 max-w-[52ch] text-muted">{p.description}</p>}
             </article>
           </Reveal>
         </li>
@@ -54,18 +63,28 @@ function PhotoGrid({ items }: { items: PublicProduct[] }) {
   );
 }
 
-/** Categorías sin fotos: carta tipográfica con puntos guía hacia el precio. */
-function MenuList({ items }: { items: PublicProduct[] }) {
+/** Categorías sin fotos: carta tipográfica con ilustración del sabor y puntos guía hasta el precio. */
+function MenuList({ items, kind }: { items: PublicProduct[]; kind: string }) {
   return (
-    <ul className="grid gap-x-12 gap-y-5 md:grid-cols-2">
+    <ul className="grid gap-x-12 gap-y-2 md:grid-cols-2">
       {items.map((p) => (
-        <li key={p.id}>
-          <div className="flex items-baseline gap-2">
-            <h4 className="font-display text-lg font-semibold">{p.name}</h4>
-            <span aria-hidden className="flex-1 translate-y-[-0.2em] border-b-2 border-dotted border-line-strong" />
-            <Price cents={p.priceCents} />
+        <li key={p.id} className="group -mx-2 flex items-center gap-4 rounded-[1.25rem] px-2 py-2 transition-colors duration-[var(--dur-2)] hover:bg-surface-2">
+          <ProductVisual
+            name={p.name}
+            categoryKind={kind}
+            className="size-16 shrink-0 transition-transform duration-[var(--dur-3)] ease-[var(--e-bouncy)] group-hover:-rotate-6 group-hover:scale-110 motion-reduce:transition-none"
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-baseline gap-2">
+              <h4 className="font-display text-xl font-semibold leading-tight">{p.name}</h4>
+              <span aria-hidden className="mb-1 min-w-4 flex-1 border-b-2 border-dotted border-line-strong/70" />
+              <Price
+                cents={p.priceCents}
+                className="text-xl text-primary-text transition-transform duration-[var(--dur-3)] ease-[var(--e-bouncy)] group-hover:-translate-y-1 motion-reduce:transition-none"
+              />
+            </div>
+            {p.description && <p className="text-muted">{p.description}</p>}
           </div>
-          {p.description && <p className="text-muted">{p.description}</p>}
         </li>
       ))}
     </ul>
@@ -76,12 +95,15 @@ function Category({ c }: { c: PublicCategory }) {
   const withPhoto = c.products.filter((p) => p.imageUrl).length;
   const photoLayout = withPhoto * 2 >= c.products.length;
   return (
-    <section id={`cat-${slug(c.name)}`} aria-labelledby={`h-${slug(c.name)}`} className="pt-12">
-      <h3 id={`h-${slug(c.name)}`} className="mb-6 flex items-center gap-4 font-display text-2xl font-semibold sm:text-3xl">
+    <section id={`cat-${slug(c.name)}`} aria-labelledby={`h-${slug(c.name)}`} className="pt-14">
+      <h3 id={`h-${slug(c.name)}`} className="mb-7 flex items-center gap-4 font-display text-3xl font-semibold tracking-[-0.02em] sm:text-4xl">
+        {c.products[0] && <ProductVisual name={c.products[0].name} categoryKind={c.kind} className="size-12 shrink-0" />}
         {c.name}
-        <span aria-hidden className="h-0.5 flex-1 rounded bg-brand-2" />
+        <span aria-hidden className="text-base font-normal text-muted" data-num>
+          {c.products.length}
+        </span>
       </h3>
-      {photoLayout ? <PhotoGrid items={c.products} /> : <MenuList items={c.products} />}
+      {photoLayout ? <PhotoGrid items={c.products} /> : <MenuList items={c.products} kind={c.kind} />}
     </section>
   );
 }
@@ -89,37 +111,17 @@ function Category({ c }: { c: PublicCategory }) {
 export async function Menu() {
   const menu = await getPublicMenu();
   return (
-    <section id="menu" aria-labelledby="titulo-menu" className="mx-auto max-w-6xl px-4 py-14 md:py-20">
-      <p className="font-semibold uppercase tracking-widest text-primary-text">Menú</p>
-      <h2 id="titulo-menu" className="mt-2 font-display text-3xl font-semibold sm:text-4xl">
-        Lo que servimos
-      </h2>
-      <p className="mt-2 text-muted">Precios sin IVA.</p>
+    <section id="menu" aria-labelledby="titulo-menu" className="mx-auto max-w-6xl px-4 py-16 md:py-24">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <h2 id="titulo-menu" className="font-display text-5xl font-semibold tracking-[-0.035em] sm:text-6xl">
+          La <span className="italic text-primary-text">carta</span>
+        </h2>
+        <p className="text-muted">Precios sin IVA.</p>
+      </div>
       {menu.length === 0 ? (
         <EmptyState className="mt-8" title="Estamos preparando el menú" description="Vuelve muy pronto." />
       ) : (
-        <>
-          <nav
-            aria-label="Categorías del menú"
-            className="sticky top-[6.1rem] z-30 -mx-4 mt-6 border-y border-line bg-surface/95 px-4 backdrop-blur md:top-[4.1rem]"
-          >
-            <ul className="flex gap-2 overflow-x-auto py-2">
-              {menu.map((c) => (
-                <li key={c.id} className="shrink-0">
-                  <a
-                    href={`#cat-${slug(c.name)}`}
-                    className="inline-flex min-h-11 items-center rounded-pill border border-line-strong px-4 font-semibold transition hover:bg-surface-2 hover:text-primary-text"
-                  >
-                    {c.name}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </nav>
-          {menu.map((c) => (
-            <Category key={c.id} c={c} />
-          ))}
-        </>
+        <MenuFilter tabs={menu.map((c) => ({ id: c.id, name: c.name, panel: <Category c={c} /> }))} />
       )}
     </section>
   );

@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { PanelShell } from "@/components/panel/panel-shell";
-import { PanelSkeleton } from "@/components/panel/panel-skeleton";
+import { ShellSkeleton } from "@/components/panel/panel-skeleton";
 
 export default function PanelLayout({ children }: LayoutProps<"/panel">) {
   return (
@@ -11,7 +11,7 @@ export default function PanelLayout({ children }: LayoutProps<"/panel">) {
       >
         Saltar al contenido
       </a>
-      <Suspense fallback={<PanelSkeleton />}>
+      <Suspense fallback={<ShellSkeleton />}>
         <PanelShell>{children}</PanelShell>
       </Suspense>
     </>

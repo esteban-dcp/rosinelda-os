@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Hero } from "@/components/site/hero";
+import { FlavorRibbon } from "@/components/site/flavor-ribbon";
 import { About } from "@/components/site/about";
 import { Promotions } from "@/components/site/promotions";
 import { Menu } from "@/components/site/menu";
@@ -43,6 +44,9 @@ export default function HomePage() {
   return (
     <>
       <Hero />
+      <Suspense fallback={<div aria-hidden className="h-[5.6rem] bg-primary sm:h-[6.1rem]" />}>
+        <FlavorRibbon />
+      </Suspense>
       <Suspense fallback={<SectionSkeleton />}>
         <About />
       </Suspense>

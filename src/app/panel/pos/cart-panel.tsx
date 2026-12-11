@@ -1,8 +1,13 @@
 "use client";
 
+import Image from "next/image";
+import { EmptyArt } from "@/components/brand/empty-art";
+import { ProductVisual } from "@/components/product-visual";
+import { AnimatedNumber } from "@/components/ui/animated-number";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { formatCents } from "@/components/ui/format";
+import { MinusIcon, PlusIcon, TrashIcon, UserIcon } from "@/components/ui/icons";
 import type { Totals } from "@/lib/domain/totals";
 import type { CustomerView } from "./types";
 import type { Cart } from "./cart";
@@ -12,7 +17,12 @@ function ivaLabel(ivaBps: number): string {
 }
 
 const stepBtn =
-  "inline-flex size-11 items-center justify-center rounded-md border border-line-strong bg-surface text-xl font-bold text-ink transition active:scale-95 hover:bg-surface-2 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-40";
+  "press inline-flex size-11 items-center justify-center rounded-full text-ink hover:bg-surface focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-35";
+
+export interface CartVisual {
+  imageUrl: string | null;
+  kind?: string;
+}
 
 export function CartPanel({
   cart,
@@ -20,6 +30,7 @@ export function CartPanel({
   promoNames,
   ivaBps,
   customer,
+  visualOf,
   onChangeCustomer,
   onDelta,
   onRemove,
@@ -31,6 +42,8 @@ export function CartPanel({
   promoNames: ReadonlyMap<string, string>;
   ivaBps: number;
   customer: CustomerView | null;
+  /** Foto o tipo de categoría de cada producto, para la miniatura de la línea. */
+  visualOf: (productId: string) => CartVisual;
   onChangeCustomer: () => void;
   onDelta: (productId: string, delta: number) => void;
   onRemove: (productId: string) => void;
@@ -40,47 +53,68 @@ export function CartPanel({
   const lineById = new Map(totals?.lines.map((l) => [l.productId, l]));
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between gap-2 rounded-md bg-surface-2 p-3">
-        <div className="min-w-0">
-          <p className="text-sm text-muted">Cliente</p>
-          <p className="truncate font-semibold">{customer ? customer.name : "Consumidor final"}</p>
-          {customer && <p className="text-sm text-muted">{customer.docNumber}</p>}
-        </div>
-        <Button variant="secondary" onClick={onChangeCustomer}>
+      <button
+        type="button"
+        onClick={onChangeCustomer}
+        className="press group flex min-h-14 items-center gap-3 rounded-[1.1rem] bg-surface-2 p-3 text-left hover:bg-brand-1-soft focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus"
+      >
+        <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-surface text-primary-text">
+          <UserIcon />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-xs font-bold uppercase tracking-[0.12em] text-muted">Cliente</span>
+          <span className="block truncate font-semibold">{customer ? customer.name : "Consumidor final"}</span>
+          {customer && <span className="block text-sm text-muted">{customer.docNumber}</span>}
+        </span>
+        <span className="rounded-pill bg-surface px-3 py-1.5 text-sm font-semibold text-primary-text group-hover:bg-primary group-hover:text-on-primary">
           Cambiar
-        </Button>
-      </div>
+        </span>
+      </button>
 
       {cart.length === 0 ? (
-        <p className="rounded-md border border-dashed border-line-strong p-6 text-center text-muted">
-          El pedido está vacío. Toque un producto para agregarlo.
-        </p>
+        <div className="vp-rise flex flex-col items-center gap-2 rounded-[1.25rem] border-2 border-dashed border-line px-4 py-8 text-center">
+          <EmptyArt className="w-28" />
+          <p className="font-display text-lg font-semibold">La paila está vacía</p>
+          <p className="max-w-56 text-sm text-muted">Toque un producto para agregarlo al pedido.</p>
+        </div>
       ) : (
-        <ul className="flex flex-col gap-3">
+        <ul className="flex flex-col gap-2">
           {cart.map((i) => {
             const l = lineById.get(i.productId);
             const promo = promoNames.get(i.productId);
             const atMax = i.qty >= (i.maxQty ?? Infinity);
+            const v = visualOf(i.productId);
             return (
-              <li key={i.productId} className="flex flex-col gap-2 rounded-md border border-line p-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
+              <li key={i.productId} className="vp-rise flex flex-col gap-2 rounded-[1.1rem] border border-line bg-surface p-2.5">
+                <div className="flex items-start gap-3">
+                  <span className="relative size-12 shrink-0 overflow-hidden rounded-[0.8rem] bg-surface-2">
+                    {v.imageUrl ? (
+                      <Image src={v.imageUrl} alt="" fill sizes="48px" className="object-cover" />
+                    ) : (
+                      <ProductVisual name={i.name} categoryKind={v.kind} className="size-full" />
+                    )}
+                  </span>
+                  <div className="min-w-0 flex-1">
                     <p className="font-semibold leading-tight">{i.name}</p>
-                    <p className="text-sm text-muted">{formatCents(i.unitPriceCents)} c/u</p>
+                    <p className="text-sm text-muted" data-num>
+                      {formatCents(i.unitPriceCents)} c/u
+                    </p>
                   </div>
-                  <p className="font-bold">{formatCents(l ? l.lineTotalCents : i.unitPriceCents * i.qty)}</p>
+                  <p className="font-display text-lg font-bold">
+                    <AnimatedNumber value={l ? l.lineTotalCents : i.unitPriceCents * i.qty} format={formatCents} />
+                  </p>
                 </div>
                 {promo && l && (
-                  <p className="text-sm font-semibold text-success">
+                  <p className="vp-rise w-fit rounded-pill bg-success-bg px-2.5 py-0.5 text-sm font-semibold text-success">
                     {promo}: −{formatCents(l.discountCents)}
                   </p>
                 )}
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2" role="group" aria-label={`Cantidad de ${i.name}`}>
+                  <div className="flex items-center rounded-pill bg-surface-2 p-0.5" role="group" aria-label={`Cantidad de ${i.name}`}>
                     <button type="button" className={stepBtn} onClick={() => onDelta(i.productId, -1)} aria-label={`Quitar una unidad de ${i.name}`}>
-                      <span aria-hidden>−</span>
+                      <MinusIcon />
                     </button>
-                    <span className="min-w-8 text-center text-lg font-bold" aria-live="polite">
+                    <span key={i.qty} className="vp-pop min-w-9 text-center font-display text-xl font-bold" aria-live="polite" data-num>
                       {i.qty}
                     </span>
                     <button
@@ -90,15 +124,20 @@ export function CartPanel({
                       disabled={atMax}
                       aria-label={`Agregar una unidad de ${i.name}`}
                     >
-                      <span aria-hidden>+</span>
+                      <PlusIcon />
                     </button>
                   </div>
                   {atMax && i.maxQty !== null && i.maxQty < 99 && (
                     <span className="text-sm font-semibold text-warning">Máximo disponible</span>
                   )}
-                  <Button variant="ghost" onClick={() => onRemove(i.productId)} aria-label={`Quitar ${i.name} del pedido`}>
-                    Quitar
-                  </Button>
+                  <button
+                    type="button"
+                    onClick={() => onRemove(i.productId)}
+                    aria-label={`Quitar ${i.name} del pedido`}
+                    className="press inline-flex size-11 items-center justify-center rounded-full text-muted hover:bg-error-bg hover:text-error focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                  >
+                    <TrashIcon />
+                  </button>
                 </div>
               </li>
             );
@@ -106,19 +145,21 @@ export function CartPanel({
         </ul>
       )}
 
-      <dl className="flex flex-col gap-1.5 border-t border-line pt-3" aria-live="polite" aria-atomic="true">
-        <Row label="Subtotal" value={totals ? formatCents(totals.subtotalCents) : "$0,00"} />
-        <Row label="Descuento" value={totals ? `−${formatCents(totals.discountCents)}` : "$0,00"} tone={totals && totals.discountCents > 0 ? "success" : undefined} />
-        <Row label={`IVA (${ivaLabel(ivaBps)})`} value={totals ? formatCents(totals.taxCents) : "$0,00"} />
-        <div className="mt-1 flex items-baseline justify-between border-t border-line-strong pt-2">
+      <dl className="flex flex-col gap-1.5 rounded-[1.25rem] bg-surface-2 p-4" aria-live="polite" aria-atomic="true">
+        <Row label="Subtotal" value={totals?.subtotalCents ?? 0} />
+        <Row label="Descuento" value={totals?.discountCents ?? 0} minus tone={totals && totals.discountCents > 0 ? "success" : undefined} />
+        <Row label={`IVA (${ivaLabel(ivaBps)})`} value={totals?.taxCents ?? 0} />
+        <div className="mt-1.5 flex items-baseline justify-between border-t-2 border-dashed border-line-strong/50 pt-2.5">
           <dt className="text-lg font-bold">Total</dt>
-          <dd className="font-display text-3xl font-bold text-primary-text">{totals ? formatCents(totals.totalCents) : "$0,00"}</dd>
+          <dd className="font-display text-4xl font-bold tracking-tight text-primary-text">
+            <AnimatedNumber value={totals?.totalCents ?? 0} format={formatCents} />
+          </dd>
         </div>
       </dl>
-      <p className="text-xs text-muted">Vista previa: el total final lo confirma el servidor al cobrar.</p>
+      <p className="-mt-2 text-xs text-muted">Vista previa: el total final lo confirma el servidor al cobrar.</p>
 
       <div className="flex flex-col gap-2">
-        <Button size="lg" disabled={cart.length === 0 || !totals} onClick={onPay}>
+        <Button size="lg" disabled={cart.length === 0 || !totals} onClick={onPay} className="vp-sheen min-h-16 text-xl">
           Cobrar {totals ? formatCents(totals.totalCents) : ""}
         </Button>
         <Button variant="ghost" disabled={cart.length === 0} onClick={onClear}>
@@ -129,11 +170,13 @@ export function CartPanel({
   );
 }
 
-function Row({ label, value, tone }: { label: string; value: string; tone?: "success" }) {
+function Row({ label, value, tone, minus }: { label: string; value: number; tone?: "success"; minus?: boolean }) {
   return (
     <div className="flex items-baseline justify-between">
       <dt className="text-muted">{label}</dt>
-      <dd className={cn("font-semibold", tone === "success" && "text-success")}>{value}</dd>
+      <dd className={cn("font-semibold", tone === "success" && "text-success")}>
+        <AnimatedNumber value={value} format={(n) => (minus && n > 0 ? `−${formatCents(n)}` : formatCents(n))} />
+      </dd>
     </div>
   );
 }

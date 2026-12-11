@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
+import { MoonIcon } from "@/components/ui/icons";
 
 const KEY = "rs_theme";
 
@@ -23,8 +24,8 @@ export function ThemeToggle() {
   }
 
   return (
-    <Button variant="ghost" onClick={toggle} aria-label="Cambiar entre tema claro y oscuro">
-      Tema claro/oscuro
+    <Button variant="ghost" onClick={toggle} aria-label="Cambiar entre tema claro y oscuro" className="px-3" icon={<MoonIcon />}>
+      <span className="max-md:sr-only">Tema</span>
     </Button>
   );
 }

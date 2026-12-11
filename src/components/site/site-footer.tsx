@@ -1,3 +1,6 @@
+import Link from "next/link";
+import { WaveEdge } from "@/components/brand/drip";
+import { VibeSeal } from "@/components/brand/vibe-seal";
 import { getPublicSettings } from "@/lib/services/public-site-data";
 import { facebookUrl, instagramUrl, mapsUrl, telHref } from "@/lib/site-links";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -5,72 +8,88 @@ import { FacebookIcon, InstagramIcon, MailIcon, PhoneIcon, PinIcon } from "./ico
 
 export function FooterFallback() {
   return (
-    <footer className="bg-surface-2">
-      <div className="mx-auto max-w-6xl space-y-3 px-4 py-10">
-        <Skeleton className="h-6 w-48" />
-        <Skeleton className="w-72" />
-        <Skeleton className="w-56" />
+    <footer className="bg-cocoa">
+      <div className="mx-auto max-w-6xl space-y-3 px-4 py-14">
+        <Skeleton className="h-8 w-64 opacity-30" />
+        <Skeleton className="w-72 opacity-30" />
       </div>
     </footer>
   );
 }
 
-const a = "inline-flex min-h-11 items-center gap-2 rounded-md hover:text-primary-text hover:underline underline-offset-4";
+const a =
+  "inline-flex min-h-11 items-center gap-2.5 rounded-md text-on-cocoa transition-colors duration-[var(--dur-1)] hover:text-accent";
 
 export async function SiteFooter() {
   const s = await getPublicSettings();
   const ig = instagramUrl(s.instagram);
   const fb = facebookUrl(s.facebook);
   return (
-    <footer className="border-t border-line bg-surface-2">
-      <div className="mx-auto grid max-w-6xl gap-8 px-4 py-10 md:grid-cols-[1.2fr_1fr_1fr]">
-        <div>
-          <p className="font-display text-2xl font-semibold text-primary-text">{s.businessName}</p>
-          <p className="mt-2 max-w-xs text-muted">Helado de paila y sabor artesanal en Ibarra desde {s.since}.</p>
-        </div>
-        <address className="space-y-1 not-italic">
-          <p className="font-semibold">Contacto</p>
-          {s.address && (
-            <a className={a} href={mapsUrl(s.address)} target="_blank" rel="noopener noreferrer">
-              <PinIcon className="shrink-0" />
-              <span>{s.address}</span>
-            </a>
-          )}
-          {s.phone && (
-            <a className={a} href={telHref(s.phone)}>
-              <PhoneIcon className="shrink-0" />
-              {s.phone}
-            </a>
-          )}
-          {s.email && (
-            <a className={a} href={`mailto:${s.email}`}>
-              <MailIcon className="shrink-0" />
-              {s.email}
-            </a>
-          )}
-        </address>
-        <div>
-          <p className="font-semibold">Síguenos</p>
-          <ul className="mt-1 space-y-1">
-            {ig && (
-              <li>
-                <a className={a} href={ig} target="_blank" rel="noopener noreferrer">
-                  <InstagramIcon /> Instagram<span className="sr-only"> (se abre en otra pestaña)</span>
-                </a>
-              </li>
+    <footer className="relative mt-10 text-on-cocoa">
+      <WaveEdge color="var(--cocoa)" className="-mb-px" />
+      <div className="bg-cocoa">
+        <div className="mx-auto grid max-w-6xl gap-12 px-4 pb-10 pt-8 md:grid-cols-[1.4fr_1fr_1fr] md:pt-10">
+          <div>
+            <p className="max-w-md text-balance font-display text-4xl font-semibold leading-[1.02] tracking-[-0.03em] sm:text-5xl">
+              ¿Se te antojó? <span className="italic text-accent">Pasa por uno.</span>
+            </p>
+            <p className="mt-4 max-w-sm text-on-cocoa-muted">
+              {s.businessName}: helado de paila y sabor artesanal en Ibarra desde {s.since}.
+            </p>
+            <Link
+              href="/#menu"
+              className="press mt-6 inline-flex min-h-12 items-center rounded-pill bg-accent px-6 font-semibold text-on-accent hover:brightness-105"
+            >
+              Ver la carta
+            </Link>
+          </div>
+          <address className="space-y-1 not-italic">
+            <p className="mb-2 text-xs font-bold uppercase tracking-[0.16em] text-on-cocoa-muted">Contacto</p>
+            {s.address && (
+              <a className={a} href={mapsUrl(s.address)} target="_blank" rel="noopener noreferrer">
+                <PinIcon className="shrink-0" />
+                <span>{s.address}</span>
+              </a>
             )}
-            {fb && (
-              <li>
-                <a className={a} href={fb} target="_blank" rel="noopener noreferrer">
-                  <FacebookIcon /> Facebook<span className="sr-only"> (se abre en otra pestaña)</span>
-                </a>
-              </li>
+            {s.phone && (
+              <a className={a} href={telHref(s.phone)}>
+                <PhoneIcon className="shrink-0" />
+                {s.phone}
+              </a>
             )}
-          </ul>
+            {s.email && (
+              <a className={a + " break-all"} href={`mailto:${s.email}`}>
+                <MailIcon className="shrink-0" />
+                {s.email}
+              </a>
+            )}
+          </address>
+          <div className="flex items-start justify-between gap-6 md:flex-col">
+            <div>
+              <p className="mb-2 text-xs font-bold uppercase tracking-[0.16em] text-on-cocoa-muted">Síguenos</p>
+              <ul className="space-y-1">
+                {ig && (
+                  <li>
+                    <a className={a} href={ig} target="_blank" rel="noopener noreferrer">
+                      <InstagramIcon /> Instagram<span className="sr-only"> (se abre en otra pestaña)</span>
+                    </a>
+                  </li>
+                )}
+                {fb && (
+                  <li>
+                    <a className={a} href={fb} target="_blank" rel="noopener noreferrer">
+                      <FacebookIcon /> Facebook<span className="sr-only"> (se abre en otra pestaña)</span>
+                    </a>
+                  </li>
+                )}
+              </ul>
+            </div>
+            <VibeSeal size={112} tone="cream" spin={-240} />
+          </div>
         </div>
-      </div>
-      <div className="border-t border-line py-4 text-center text-sm text-muted">
-        Hecho para VibeThon 2026 · © {s.businessName}
+        <div className="border-t border-on-cocoa/15 py-5 text-center text-sm text-on-cocoa-muted">
+          Hecho para VibeThon 2026 · © {s.businessName}
+        </div>
       </div>
     </footer>
   );
