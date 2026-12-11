@@ -1,5 +1,6 @@
 /** Núcleo de `checkout` y de los clientes, sin dependencias de Next (probable con BD temporal). */
 import { z } from "zod";
+import { can, type Role } from "@/lib/auth/permissions";
 import type { Customer } from "@/lib/services/customers";
 import { createCustomer, findCustomerByDoc } from "@/lib/services/customers";
 import { DomainError } from "@/lib/domain/errors";
@@ -16,6 +17,15 @@ const paymentSchema = z.discriminatedUnion("method", [
   }),
 ]);
 
+/**
+ * Descuento manual: solo la forma; los límites (1 a 10000 bps, monto <= base, motivo de 3 a 120
+ * caracteres) y el tope del cajero los valida el servidor al vender (createSale).
+ */
+const manualDiscountSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("percent"), bps: z.number().int().min(1).max(10_000), reason: z.string().max(300) }),
+  z.object({ kind: z.literal("amount"), cents: z.number().int().min(1).max(100_000_000), reason: z.string().max(300) }),
+]);
+
 /** El cliente solo manda ids y cantidades: precios, descuentos y totales se recalculan en el servidor. */
 export const checkoutSchema = z.object({
   lines: z
@@ -29,6 +39,7 @@ export const checkoutSchema = z.object({
     .max(MAX_LINES),
   customerId: z.string().min(1).max(100).optional(),
   payment: paymentSchema,
+  manualDiscount: manualDiscountSchema.optional(),
   /** UUID por intento de cobro del carrito actual: hace seguro reintentar tras un corte de red. */
   idempotencyKey: z
     .string()
@@ -38,7 +49,16 @@ export const checkoutSchema = z.object({
 
 export type CheckoutInput = z.infer<typeof checkoutSchema>;
 
-export async function runCheckout(deps: Deps, cashierId: string, raw: unknown): Promise<CheckoutResult> {
+/** Quién cobra: viene de la sesión firmada (null = sin sesión). */
+export type CheckoutActor = { id: string; role: Role | null | undefined } | null;
+
+export async function runCheckout(deps: Deps, actor: CheckoutActor, raw: unknown): Promise<CheckoutResult> {
+  if (!actor?.id || !actor.role) {
+    return { ok: false, kind: "no_autorizado", status: 401, message: "Su sesión no es válida. Inicie sesión de nuevo." };
+  }
+  if (!can(actor.role, "sell")) {
+    return { ok: false, kind: "no_autorizado", status: 403, message: "No tiene permiso para vender (sell)." };
+  }
   const parsed = checkoutSchema.safeParse(raw);
   if (!parsed.success) {
     return {
@@ -48,8 +68,11 @@ export async function runCheckout(deps: Deps, cashierId: string, raw: unknown): 
       message: parsed.error.issues[0]?.message ?? "Datos del pedido inválidos.",
     };
   }
+  if (parsed.data.manualDiscount && !can(actor.role, "sale:discount")) {
+    return { ok: false, kind: "no_autorizado", status: 403, message: "No tiene permiso para aplicar descuentos (sale:discount)." };
+  }
   try {
-    const r = await createSale(deps, { cashierId, ...parsed.data });
+    const r = await createSale(deps, { cashierId: actor.id, ...parsed.data });
     if (!r.ok) return { ok: false, kind: r.status, reason: r.reason, attemptId: r.attemptId };
     return {
       ok: true,
@@ -59,6 +82,9 @@ export async function runCheckout(deps: Deps, cashierId: string, raw: unknown): 
       method: parsed.data.payment.method,
       subtotalCents: r.totals.subtotalCents,
       discountCents: r.totals.discountCents,
+      promoDiscountCents: r.totals.promoDiscountCents,
+      manualDiscountCents: r.totals.manualDiscountCents,
+      manualDiscountReason: r.totals.manualDiscountReason,
       taxCents: r.totals.taxCents,
       totalCents: r.totals.totalCents,
       changeCents: r.changeCents,

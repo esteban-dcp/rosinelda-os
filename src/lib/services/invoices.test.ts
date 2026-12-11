@@ -46,6 +46,10 @@ describe("getInvoiceDetail", () => {
     expect(d!.totals).toEqual({
       subtotalCents: 400,
       discountCents: 0,
+      promoDiscountCents: 0,
+      manualDiscountCents: 0,
+      manualDiscountBps: null,
+      manualDiscountReason: null,
       baseCents: 400,
       taxCents: 60,
       totalCents: 460,

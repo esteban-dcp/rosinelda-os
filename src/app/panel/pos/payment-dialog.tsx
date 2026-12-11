@@ -11,6 +11,7 @@ import { cn } from "@/components/ui/cn";
 import { AnimatedNumber } from "@/components/ui/animated-number";
 import { burst } from "@/components/ui/celebrate";
 import { CardIcon, CashIcon, CheckIcon, TransferIcon } from "@/components/ui/icons";
+import type { ManualDiscountInput } from "@/lib/domain/discount";
 import type { Totals } from "@/lib/domain/totals";
 import { checkout } from "./actions";
 import { centsToInput, changeFor, parseCash, QUICK_BILLS_CENTS, REFERENCE_RE, toCheckoutLines, type Cart } from "./cart";
@@ -34,6 +35,8 @@ type Props = {
   onClose: () => void;
   cart: Cart;
   totals: Totals | null;
+  /** Descuento manual aplicado: se manda al servidor, que lo recalcula y valida (tope del cajero). */
+  discount: ManualDiscountInput | null;
   customer: CustomerView | null;
   /** Misma clave en todos los reintentos del mismo carrito: el servidor no duplica la venta. */
   idempotencyKey: string;
@@ -54,6 +57,7 @@ export function PaymentDialog({ open, onClose, ...rest }: Props) {
 function Body({
   cart,
   totals,
+  discount,
   customer,
   idempotencyKey,
   rejectLast4,
@@ -101,6 +105,7 @@ function Body({
         lines: toCheckoutLines(cart),
         customerId: customer?.id,
         payment,
+        ...(discount ? { manualDiscount: discount } : {}),
         idempotencyKey,
       });
       if (result.ok) onSold();
@@ -149,12 +154,32 @@ function Body({
         void submit();
       }}
     >
-      <p className="flex items-baseline justify-between rounded-[1.25rem] bg-brand-1-soft px-4 py-3" aria-live="polite">
-        <span className="font-semibold">Total a cobrar</span>
-        <span className="font-display text-4xl font-bold tracking-tight text-primary-text" data-num>
-          {formatCents(total)}
-        </span>
-      </p>
+      <div className="rounded-[1.25rem] bg-brand-1-soft px-4 py-3" aria-live="polite">
+        {totals && totals.manualDiscountCents > 0 && (
+          <dl className="mb-2 flex flex-col gap-0.5 text-sm">
+            <div className="flex justify-between gap-3">
+              <dt className="text-muted">Subtotal</dt>
+              <dd data-num>{formatCents(totals.subtotalCents)}</dd>
+            </div>
+            {totals.promoDiscountCents > 0 && (
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted">Promociones</dt>
+                <dd className="text-success" data-num>−{formatCents(totals.promoDiscountCents)}</dd>
+              </div>
+            )}
+            <div className="flex justify-between gap-3">
+              <dt className="min-w-0 truncate text-muted">Descuento manual ({totals.manualDiscountReason})</dt>
+              <dd className="shrink-0 text-success" data-num>−{formatCents(totals.manualDiscountCents)}</dd>
+            </div>
+          </dl>
+        )}
+        <p className="flex items-baseline justify-between">
+          <span className="font-semibold">Total a cobrar</span>
+          <span className="font-display text-4xl font-bold tracking-tight text-primary-text" data-num>
+            {formatCents(total)}
+          </span>
+        </p>
+      </div>
 
       <fieldset className="flex flex-col gap-2" disabled={busy}>
         <legend className="mb-1 text-sm font-semibold">Método de pago</legend>
@@ -307,6 +332,12 @@ function Result({ result, onRetry, onClose }: { result: CheckoutResult; onRetry:
             )}
           </div>
         </Celebration>
+        {result.manualDiscountCents > 0 && (
+          <p className="rounded-[1.1rem] bg-success-bg p-3 text-success" data-num>
+            Descuento manual aplicado: −{formatCents(result.manualDiscountCents)}
+            {result.manualDiscountReason ? ` (${result.manualDiscountReason})` : ""}
+          </p>
+        )}
         <dl className={cn("grid gap-2", result.method === "efectivo" && "grid-cols-2")}>
           <div className="flex items-baseline justify-between gap-3 rounded-[1.1rem] bg-surface-2 p-3 has-[+div]:block">
             <dt className="text-sm text-muted">Total cobrado</dt>

@@ -7,6 +7,7 @@ import { asc, eq, inArray } from "drizzle-orm";
 import type { Db } from "@/lib/db/client";
 import { categories, products, promotions, recipeItems, settings, supplies } from "@/lib/db/schema";
 import { DomainError } from "@/lib/domain/errors";
+import { DEFAULT_DISCOUNT_MAX_BPS } from "@/lib/domain/discount";
 import { DEFAULT_REJECT_LAST4 } from "@/lib/domain/payments";
 import type { Promotion } from "@/lib/domain/totals";
 
@@ -15,6 +16,8 @@ type Deps = { db: Db; now?: () => number };
 export type PosProduct = {
   id: string;
   name: string;
+  /** Descripción del catálogo (el armador de helados la usa para reconocer copas-base). */
+  description: string;
   priceCents: number;
   imageUrl: string | null;
   categoryId: string;
@@ -34,6 +37,8 @@ export type PosCatalog = {
   /** Activas y no vencidas (la vigencia exacta la decide computeTotals con la hora). */
   promotions: Promotion[];
   ivaBps: number;
+  /** Tope de descuento manual del cajero en bps (`discount_max_bps`, por defecto 1000 = 10 %). */
+  discountMaxBps: number;
   /** Últimos 4 dígitos de tarjeta que la regla de prueba rechaza. */
   rejectLast4: string[];
 };
@@ -63,13 +68,17 @@ export async function getPosCatalog(deps: Deps): Promise<PosCatalog> {
     db
       .select()
       .from(settings)
-      .where(inArray(settings.key, ["iva_bps", "card_reject_last4"])),
+      .where(inArray(settings.key, ["iva_bps", "card_reject_last4", "discount_max_bps"])),
   ]);
 
   const cfg = new Map(cfgRows.map((r) => [r.key, r.value]));
   const ivaBps = Number(cfg.get("iva_bps"));
   if (!Number.isSafeInteger(ivaBps) || ivaBps < 0) {
     throw new DomainError("CONFIG_INVALIDA", 'Falta o es inválido el ajuste "iva_bps".');
+  }
+  const discountMaxBps = cfg.has("discount_max_bps") ? Number(cfg.get("discount_max_bps")) : DEFAULT_DISCOUNT_MAX_BPS;
+  if (!Number.isSafeInteger(discountMaxBps) || discountMaxBps < 0 || discountMaxBps > 10000) {
+    throw new DomainError("CONFIG_INVALIDA", 'El ajuste "discount_max_bps" es inválido.');
   }
   const rejectLast4 = cfg.has("card_reject_last4")
     ? cfg
@@ -92,6 +101,7 @@ export async function getPosCatalog(deps: Deps): Promise<PosCatalog> {
     list.push({
       id: p.id,
       name: p.name,
+      description: p.description,
       priceCents: p.priceCents,
       imageUrl: p.imageUrl,
       categoryId: p.categoryId,
@@ -119,6 +129,7 @@ export async function getPosCatalog(deps: Deps): Promise<PosCatalog> {
         active: p.active,
       })),
     ivaBps,
+    discountMaxBps,
     rejectLast4,
   };
 }

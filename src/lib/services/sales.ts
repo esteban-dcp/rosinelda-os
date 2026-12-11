@@ -8,6 +8,9 @@
  * - Un pago no aprobado no crea venta: solo deja su intento (sale_id NULL).
  * - El nombre y el precio salen SIEMPRE de la BD (el cliente solo manda ids y cantidades).
  * - Anular devuelve el stock con movimientos 'anulacion' y nunca borra filas.
+ * - Descuento manual del pedido: se RECALCULA aquí (nunca se confía en totales del cliente), después
+ *   de las promociones y con tope para el cajero (`discount_max_bps`, validado con el rol de la BD);
+ *   se prorratea en sale_items.discount_cents y se guarda en sales (manual_discount_*).
  * - Idempotencia: con `idempotencyKey`, reintentar un cobro ya registrado devuelve la
  *   MISMA venta/factura (`replayed: true`) sin escribir nada; un rechazo o un faltante de
  *   stock no crean venta y por tanto no consumen la clave.
@@ -33,6 +36,13 @@ import {
   supplies,
   users,
 } from "@/lib/db/schema";
+import { can } from "@/lib/auth/permissions";
+import {
+  assertWithinCashierCap,
+  DEFAULT_DISCOUNT_MAX_BPS,
+  normalizeDiscountReason,
+  type ManualDiscountInput,
+} from "@/lib/domain/discount";
 import { DomainError } from "@/lib/domain/errors";
 import { formatInvoiceNumber } from "@/lib/domain/invoice-number";
 import {
@@ -57,6 +67,8 @@ export type CreateSaleInput = {
   customerId?: string;
   lines: { productId: string; qty: number }[];
   payment: PaymentInput;
+  /** Descuento manual del pedido (% en puntos básicos o monto en centavos) con motivo obligatorio. */
+  manualDiscount?: ManualDiscountInput;
   /** UUID (o 16-64 caracteres alfanuméricos/guiones) generado por el POS por intento de cobro. */
   idempotencyKey?: string;
 };
@@ -192,6 +204,29 @@ function validatePaymentShape(p: PaymentInput): void {
   if (!ok) throw new DomainError("PAGO_INVALIDO", "Datos de pago inválidos.");
 }
 
+function validateManualDiscountShape(d: unknown): ManualDiscountInput | undefined {
+  if (d === undefined || d === null) return undefined;
+  const x = d as Partial<{ kind: string; bps: unknown; cents: unknown; reason: unknown }>;
+  if (typeof d !== "object" || (x.kind !== "percent" && x.kind !== "amount")) {
+    throw new DomainError("DESCUENTO_INVALIDO", "Descuento inválido.");
+  }
+  // Los límites y el motivo se validan en el dominio (resolveManualDiscount) con el monto real.
+  const reason = normalizeDiscountReason(x.reason);
+  if (x.kind === "percent") return { kind: "percent", bps: x.bps as number, reason };
+  return { kind: "amount", cents: x.cents as number, reason };
+}
+
+/** Tope del cajero en bps: ajuste `discount_max_bps` (por defecto 1000 = 10 %). */
+function cashierDiscountCap(map: Map<string, string>): number {
+  const raw = map.get("discount_max_bps");
+  if (raw === undefined) return DEFAULT_DISCOUNT_MAX_BPS;
+  const n = Number(raw);
+  if (!Number.isSafeInteger(n) || n < 0 || n > 10000) {
+    throw new DomainError("CONFIG_INVALIDA", 'Falta o es inválido el ajuste "discount_max_bps".');
+  }
+  return n;
+}
+
 function validateIdempotencyKey(key: unknown): string | undefined {
   if (key === undefined) return undefined;
   if (typeof key !== "string" || !IDEMPOTENCY_KEY_RE.test(key)) {
@@ -250,7 +285,15 @@ async function loadReplay(
       .where(and(eq(customers.docType, "ruc"), eq(customers.docNumber, "9999999999999")));
     expectedCustomerId = cf?.id;
   }
+  const md = validateManualDiscountShape(input.manualDiscount);
+  const sameDiscount = md
+    ? sale.manualDiscountReason === md.reason &&
+      (md.kind === "percent"
+        ? sale.manualDiscountBps === md.bps
+        : sale.manualDiscountBps === null && sale.manualDiscountCents === md.cents)
+    : sale.manualDiscountCents === 0;
   if (
+    !sameDiscount ||
     sale.cashierId !== input.cashierId ||
     sale.customerId !== expectedCustomerId ||
     approved.method !== input.payment.method ||
@@ -273,11 +316,18 @@ async function loadReplay(
       qty: i.qty,
       lineSubtotalCents: i.unitPriceCents * i.qty,
       discountCents: i.discountCents,
+      // Por línea no se guarda el reparto promo/manual: se muestra todo como descuento de la línea.
+      promoDiscountCents: i.discountCents,
+      manualDiscountCents: 0,
       lineTotalCents: i.lineTotalCents,
       promotionId: i.promotionId,
     })),
     subtotalCents: sale.subtotalCents,
     discountCents: sale.discountCents,
+    promoDiscountCents: sale.discountCents - sale.manualDiscountCents,
+    manualDiscountCents: sale.manualDiscountCents,
+    manualDiscountBps: sale.manualDiscountBps,
+    manualDiscountReason: sale.manualDiscountReason,
     baseCents: sale.subtotalCents - sale.discountCents,
     taxCents: sale.taxCents,
     totalCents: sale.totalCents,
@@ -319,12 +369,13 @@ export async function createSale(deps: Deps, input: CreateSaleInput): Promise<Cr
   const lines = validateLines(input.lines);
   validatePaymentShape(input.payment);
   const idemKey = validateIdempotencyKey(input.idempotencyKey);
+  const manual = validateManualDiscountShape(input.manualDiscount);
 
   // Comprobación + insert van en la MISMA transacción de escritura (serializada). El índice UNIQUE
   // es la red de seguridad: si aun así dos escrituras chocan, se relee y se devuelve la existente.
   let outcome: Outcome;
   try {
-    outcome = await writeTx(db, (tx) => runSale(tx, input, lines, idemKey, now));
+    outcome = await writeTx(db, (tx) => runSale(tx, input, lines, manual, idemKey, now));
   } catch (e) {
     if (!idemKey || !isIdempotencyConflict(e)) throw e;
     const replay = await writeTx(db, (tx) => loadReplay(tx, idemKey, input, lines));
@@ -340,6 +391,7 @@ async function runSale(
   tx: Tx,
   input: CreateSaleInput,
   lines: { productId: string; qty: number }[],
+  manual: ManualDiscountInput | undefined,
   idemKey: string | undefined,
   now: () => number,
 ): Promise<Outcome> {
@@ -352,6 +404,9 @@ async function runSale(
   const [cashier] = await tx.select().from(users).where(eq(users.id, input.cashierId));
   if (!cashier || !cashier.active) {
     throw new DomainError("CAJERO_INVALIDO", "Cajero inexistente o inactivo.");
+  }
+  if (manual && !can(cashier.role, "sale:discount")) {
+    throw new DomainError("DESCUENTO_NO_AUTORIZADO", "No tiene permiso para aplicar descuentos.");
   }
 
   let customerId = input.customerId;
@@ -410,7 +465,12 @@ async function runSale(
     promos,
     ivaBps,
     nowMs,
+    manual,
   );
+  // Tope del cajero sobre el subtotal ya promocionado; el administrador llega hasta el 100 %.
+  if (manual && cashier.role !== "admin") {
+    assertWithinCashierCap(manual, totals.subtotalCents - totals.promoDiscountCents, cashierDiscountCap(cfg));
+  }
 
   // ── Decisión del pago ──
   const pay = input.payment;
@@ -560,6 +620,10 @@ async function runSale(
       totalCents: totals.totalCents,
       ivaBps,
       idempotencyKey: idemKey ?? null,
+      manualDiscountCents: totals.manualDiscountCents,
+      manualDiscountBps: totals.manualDiscountBps,
+      manualDiscountReason: totals.manualDiscountReason,
+      manualDiscountBy: manual ? input.cashierId : null,
       createdAt: nowMs,
     })
     .returning();

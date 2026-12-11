@@ -9,13 +9,18 @@
  *     'percent': value = porcentaje (10 = 10 %), descuento = percentOf(subtotal de línea, value).
  *     'fixed'  : value = centavos de descuento POR UNIDAD; descuento = value * qty.
  *   El descuento de una línea nunca supera su subtotal.
+ * - Descuento manual del pedido (opcional, ver discount.ts): se aplica DESPUÉS de las promociones,
+ *   sobre (subtotal - promociones), y se prorratea entre líneas por mayor resto. `discountCents`
+ *   (por línea y de la venta) = promociones + descuento manual, de modo que
+ *   suma(line.discountCents) = discountCents y las invariantes de abajo se mantienen.
  * - IVA: se aplica UNA sola vez sobre la base imponible de toda la venta
- *     base  = subtotal - descuentos
+ *     base  = subtotal - descuentos (promociones + manual)
  *     IVA   = mulBps(base, ivaBps)   (ivaBps 1500 = 15 %, half-up)
  *     total = base + IVA
  *   (no se calcula IVA por línea, para evitar acumular redondeos).
  * - Invariantes: suma(lineSubtotal) = subtotal; subtotal - discount = base; base + tax = total.
  */
+import { prorateCents, resolveManualDiscount, type ManualDiscountInput } from './discount';
 import { DomainError } from './errors';
 import { mulBps, percentOf } from './money';
 
@@ -45,7 +50,11 @@ export type Promotion = {
 
 export type PricedLine = CartLine & {
   lineSubtotalCents: number;
+  /** Descuento total de la línea = promoDiscountCents + manualDiscountCents. */
   discountCents: number;
+  promoDiscountCents: number;
+  /** Parte prorrateada del descuento manual del pedido. */
+  manualDiscountCents: number;
   lineTotalCents: number;
   promotionId: string | null;
 };
@@ -53,7 +62,13 @@ export type PricedLine = CartLine & {
 export type Totals = {
   lines: PricedLine[];
   subtotalCents: number;
+  /** Descuento total = promociones + descuento manual. */
   discountCents: number;
+  promoDiscountCents: number;
+  manualDiscountCents: number;
+  /** Puntos básicos pedidos si el descuento manual fue en %; null si fue monto fijo o no hay. */
+  manualDiscountBps: number | null;
+  manualDiscountReason: string | null;
   baseCents: number;
   taxCents: number;
   totalCents: number;
@@ -114,6 +129,7 @@ export function computeTotals(
   promotions: readonly Promotion[],
   ivaBps: number,
   nowMs: number,
+  manual?: ManualDiscountInput | null,
 ): Totals {
   if (lines.length === 0) {
     throw new DomainError('CARRITO_VACIO', 'El carrito está vacío.');
@@ -125,8 +141,8 @@ export function computeTotals(
   const live = promotions.filter((p) => isPromotionLive(p, nowMs));
 
   let subtotalCents = 0;
-  let discountCents = 0;
-  const priced: PricedLine[] = lines.map((line) => {
+  let promoDiscountCents = 0;
+  const promoLines: (CartLine & { lineSubtotalCents: number; promoDiscountCents: number; promotionId: string | null })[] = lines.map((line) => {
     if (!Number.isSafeInteger(line.qty) || line.qty < 1) {
       throw new DomainError('CANTIDAD_INVALIDA', `La cantidad de "${line.name}" debe ser un entero mayor o igual a 1.`);
     }
@@ -150,22 +166,35 @@ export function computeTotals(
 
     const lineDiscount = best?.discount ?? 0;
     subtotalCents = safeSum(subtotalCents, lineSubtotalCents);
-    discountCents = safeSum(discountCents, lineDiscount);
-    return {
-      ...line,
-      lineSubtotalCents,
-      discountCents: lineDiscount,
-      lineTotalCents: lineSubtotalCents - lineDiscount,
-      promotionId: best?.id ?? null,
-    };
+    promoDiscountCents = safeSum(promoDiscountCents, lineDiscount);
+    return { ...line, lineSubtotalCents, promoDiscountCents: lineDiscount, promotionId: best?.id ?? null };
   });
 
+  // Descuento manual: sobre el subtotal ya promocionado, prorrateado por el total de cada línea.
+  const promotedCents = subtotalCents - promoDiscountCents;
+  const resolved = manual ? resolveManualDiscount(manual, promotedCents) : null;
+  const manualShares = resolved
+    ? prorateCents(resolved.cents, promoLines.map((l) => l.lineSubtotalCents - l.promoDiscountCents))
+    : promoLines.map(() => 0);
+  const priced: PricedLine[] = promoLines.map((l, i) => ({
+    ...l,
+    manualDiscountCents: manualShares[i],
+    discountCents: l.promoDiscountCents + manualShares[i],
+    lineTotalCents: l.lineSubtotalCents - l.promoDiscountCents - manualShares[i],
+  }));
+
+  const manualDiscountCents = resolved?.cents ?? 0;
+  const discountCents = promoDiscountCents + manualDiscountCents;
   const baseCents = subtotalCents - discountCents;
   const taxCents = mulBps(baseCents, ivaBps);
   return {
     lines: priced,
     subtotalCents,
     discountCents,
+    promoDiscountCents,
+    manualDiscountCents,
+    manualDiscountBps: resolved?.bps ?? null,
+    manualDiscountReason: resolved?.reason ?? null,
     baseCents,
     taxCents,
     totalCents: safeSum(baseCents, taxCents),

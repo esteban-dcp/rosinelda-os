@@ -18,7 +18,11 @@ export type CheckoutResult =
       invoiceLabel: string;
       method: PaymentMethod;
       subtotalCents: number;
+      /** Descuento total (promociones + manual). */
       discountCents: number;
+      promoDiscountCents: number;
+      manualDiscountCents: number;
+      manualDiscountReason: string | null;
       taxCents: number;
       totalCents: number;
       changeCents: number;
@@ -28,7 +32,7 @@ export type CheckoutResult =
   | { ok: false; kind: "rechazado" | "pendiente"; reason: string; attemptId: string }
   | { ok: false; kind: "sin_stock"; message: string; shortages: CheckoutShortage[] }
   | { ok: false; kind: "validacion"; code: string; message: string }
-  | { ok: false; kind: "no_autorizado"; message: string }
+  | { ok: false; kind: "no_autorizado"; message: string; status?: 401 | 403 }
   | { ok: false; kind: "error"; message: string };
 
 export type CustomerView = {

@@ -7,7 +7,7 @@ import { PosView } from "./pos-view";
 export const metadata: Metadata = { title: "Punto de venta · La Rosinelda" };
 
 export default async function Page() {
-  await requirePermission("sell");
+  const user = await requirePermission("sell");
   const catalog = await getPosCatalog({ db });
-  return <PosView catalog={catalog} />;
+  return <PosView catalog={catalog} role={user.role} />;
 }

@@ -5,6 +5,8 @@ import "./env";
 const REQUIRED: Record<string, string> = {
   business_ruc: "1790000000001",
   business_legal_name: "Rosinelda Heladería S.A. (demostración)",
+  // Tope de descuento manual del cajero (1000 bps = 10 %); el administrador no tiene tope.
+  discount_max_bps: "1000",
 };
 
 async function main() {

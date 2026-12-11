@@ -8,9 +8,11 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { formatCents } from "@/components/ui/format";
 import { MinusIcon, PlusIcon, TrashIcon, UserIcon } from "@/components/ui/icons";
+import type { ManualDiscountInput } from "@/lib/domain/discount";
 import type { Totals } from "@/lib/domain/totals";
 import type { CustomerView } from "./types";
 import type { Cart } from "./cart";
+import { DiscountControl } from "./discount-control";
 
 function ivaLabel(ivaBps: number): string {
   return `${String(ivaBps / 100).replace(".", ",")} %`;
@@ -31,6 +33,12 @@ export function CartPanel({
   ivaBps,
   customer,
   visualOf,
+  discount,
+  discountError,
+  discountCapLabel,
+  validateDiscount,
+  onApplyDiscount,
+  onRemoveDiscount,
   onChangeCustomer,
   onDelta,
   onRemove,
@@ -44,6 +52,14 @@ export function CartPanel({
   customer: CustomerView | null;
   /** Foto o tipo de categoría de cada producto, para la miniatura de la línea. */
   visualOf: (productId: string) => CartVisual;
+  /** Descuento manual aplicado al pedido (null = ninguno) y su error de validez, si lo hay. */
+  discount: ManualDiscountInput | null;
+  discountError: string | null;
+  /** "máx. 10 %" para el cajero; null para el administrador (sin tope). */
+  discountCapLabel: string | null;
+  validateDiscount: (d: ManualDiscountInput) => string | null;
+  onApplyDiscount: (d: ManualDiscountInput) => void;
+  onRemoveDiscount: () => void;
   onChangeCustomer: () => void;
   onDelta: (productId: string, delta: number) => void;
   onRemove: (productId: string) => void;
@@ -106,7 +122,7 @@ export function CartPanel({
                 </div>
                 {promo && l && (
                   <p className="vp-rise w-fit rounded-pill bg-success-bg px-2.5 py-0.5 text-sm font-semibold text-success">
-                    {promo}: −{formatCents(l.discountCents)}
+                    {promo}: −{formatCents(l.promoDiscountCents)}
                   </p>
                 )}
                 <div className="flex items-center justify-between gap-2">
@@ -145,9 +161,20 @@ export function CartPanel({
         </ul>
       )}
 
+      <DiscountControl
+        applied={discount}
+        capLabel={discountCapLabel}
+        error={discountError}
+        disabled={cart.length === 0}
+        validate={validateDiscount}
+        onApply={onApplyDiscount}
+        onRemove={onRemoveDiscount}
+      />
+
       <dl className="flex flex-col gap-1.5 rounded-[1.25rem] bg-surface-2 p-4" aria-live="polite" aria-atomic="true">
         <Row label="Subtotal" value={totals?.subtotalCents ?? 0} />
-        <Row label="Descuento" value={totals?.discountCents ?? 0} minus tone={totals && totals.discountCents > 0 ? "success" : undefined} />
+        <Row label="Promociones" value={totals?.promoDiscountCents ?? 0} minus tone={totals && totals.promoDiscountCents > 0 ? "success" : undefined} />
+        <Row label="Descuento manual" value={totals?.manualDiscountCents ?? 0} minus tone={totals && totals.manualDiscountCents > 0 ? "success" : undefined} />
         <Row label={`IVA (${ivaLabel(ivaBps)})`} value={totals?.taxCents ?? 0} />
         <div className="mt-1.5 flex items-baseline justify-between border-t-2 border-dashed border-line-strong/50 pt-2.5">
           <dt className="text-lg font-bold">Total</dt>
@@ -159,7 +186,7 @@ export function CartPanel({
       <p className="-mt-2 text-xs text-muted">Vista previa: el total final lo confirma el servidor al cobrar.</p>
 
       <div className="flex flex-col gap-2">
-        <Button size="lg" disabled={cart.length === 0 || !totals} onClick={onPay} className="vp-sheen min-h-16 text-xl">
+        <Button size="lg" disabled={cart.length === 0 || !totals || discountError !== null} onClick={onPay} className="vp-sheen min-h-16 text-xl">
           Cobrar {totals ? formatCents(totals.totalCents) : ""}
         </Button>
         <Button variant="ghost" disabled={cart.length === 0} onClick={onClear}>

@@ -99,6 +99,7 @@ export async function resetFixtures(
   ]);
   await db.insert(settings).values([
     { key: "iva_bps", value: "1500" },
+    { key: "discount_max_bps", value: "1000" },
     { key: "card_reject_last4", value: "0000" },
     { key: "invoice_establishment", value: "001" },
     { key: "invoice_point", value: "001" },

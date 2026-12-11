@@ -2,6 +2,7 @@ export type Role = "admin" | "cajero";
 
 export const ACTIONS = [
   "sell",
+  "sale:discount",
   "invoice:view",
   "invoice:void",
   "catalog:view",
@@ -19,6 +20,7 @@ export type Action = (typeof ACTIONS)[number];
 
 const CASHIER_ACTIONS: ReadonlySet<Action> = new Set<Action>([
   "sell",
+  "sale:discount", // el tope del cajero (`discount_max_bps`) se valida en servidor al vender
   "invoice:view",
   "catalog:view",
   "inventory:view",

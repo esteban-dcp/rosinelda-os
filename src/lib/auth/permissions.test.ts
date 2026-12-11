@@ -3,6 +3,7 @@ import { ACTIONS, can, type Action } from "./permissions";
 
 const CASHIER_ALLOWED: Action[] = [
   "sell",
+  "sale:discount",
   "invoice:view",
   "catalog:view",
   "inventory:view",

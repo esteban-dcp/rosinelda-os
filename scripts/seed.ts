@@ -173,6 +173,7 @@ const PRODUCTS: ProductSeed[] = [
 
 const SETTINGS: Record<string, string> = {
   iva_bps: "1500",
+  discount_max_bps: "1000",
   business_name: "Rosinelda Heladería · Frutería · Cafetería",
   // Datos ficticios del emisor para los comprobantes de demostración (no públicos).
   business_ruc: "1790000000001",

@@ -99,6 +99,19 @@ export function AjustesView({ initial }: { initial: SettingsForm }) {
           </p>
         </Section>
 
+        <Section title="Ventas" description="Reglas del punto de venta.">
+          <Field
+            label="Descuento máximo del cajero (%)"
+            hint="Tope del descuento manual que puede aplicar un cajero (0 a 100, hasta 2 decimales; 0 lo desactiva). El administrador no tiene tope."
+            inputMode="decimal"
+            maxLength={6}
+            {...props("discount_max_bps")}
+          />
+          <p role="note" className={notice}>
+            Se valida en el servidor al cobrar. Aplica a descuentos en % y en monto (equivalente al % del subtotal tras promociones).
+          </p>
+        </Section>
+
         <Section title="Facturación" description="Datos del emisor que se imprimen en cada factura.">
           <p role="note" className={notice}>
             <strong>Datos de demostración: RUC ficticio, sin validez tributaria.</strong>

@@ -26,12 +26,26 @@ describe("permisos", () => {
     expect(await runSaveSettings({ db, role: "admin", userId: null }, { iva_bps: "0" })).toMatchObject({ ok: false, status: 401 });
     expect(await snapshot()).toBe(before);
   });
+
+  it("el cajero no puede subir su propio tope de descuento", async () => {
+    const before = await snapshot();
+    expect(await runSaveSettings(cashier(), { discount_max_bps: "100" })).toMatchObject({ ok: false, status: 403 });
+    expect(await runSaveSettings({ db, role: null, userId: null }, { discount_max_bps: "100" })).toMatchObject({ ok: false, status: 401 });
+    expect(await snapshot()).toBe(before);
+  });
 });
 
 describe("administrador", () => {
   it("guarda y devuelve los valores", async () => {
     const r = await runSaveSettings(admin(), { iva_bps: "12", business_name: "Nueva" });
     expect(r).toMatchObject({ ok: true, values: { iva_bps: "12", business_name: "Nueva" } });
+  });
+
+  it("guarda el tope de descuento y valida por campo", async () => {
+    expect(await runSaveSettings(admin(), { discount_max_bps: "15" })).toMatchObject({ ok: true, values: { discount_max_bps: "15" } });
+    const r = await runSaveSettings(admin(), { discount_max_bps: "150" });
+    if (r.ok || r.kind !== "validacion") throw new Error("esperaba validación");
+    expect(Object.keys(r.fieldErrors)).toEqual(["discount_max_bps"]);
   });
 
   it("devuelve errores por campo sin lanzar y sin guardar nada", async () => {

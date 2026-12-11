@@ -2,6 +2,7 @@
  * Ajustes del negocio (tabla `settings`, clave-valor). Reciben `db` para probarse con BD temporal.
  * El IVA se edita en % (hasta 2 decimales) y se guarda en puntos básicos (`iva_bps`); cambiarlo
  * solo afecta a ventas nuevas porque `sales.iva_bps` guarda el snapshot de cada venta.
+ * `discount_max_bps` (tope de descuento manual del cajero) sigue el mismo formato: % en el formulario, bps guardados.
  */
 import { eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -21,6 +22,7 @@ export const SETTING_KEYS = [
   "hours",
   "since",
   "iva_bps",
+  "discount_max_bps",
   "invoice_establishment",
   "invoice_point",
   "card_reject_last4",
@@ -42,6 +44,7 @@ export const SETTINGS_DEFAULTS: SettingsForm = {
   hours: "",
   since: "1988",
   iva_bps: "15",
+  discount_max_bps: "10",
   invoice_establishment: "001",
   invoice_point: "001",
   card_reject_last4: "0000",
@@ -73,6 +76,9 @@ export async function getSettingsForm(deps: Deps): Promise<SettingsForm> {
     if (key === "iva_bps") {
       const n = Number(v);
       if (Number.isSafeInteger(n) && n >= 0 && n <= 3000) out.iva_bps = bpsToPercent(n);
+    } else if (key === "discount_max_bps") {
+      const n = Number(v);
+      if (Number.isSafeInteger(n) && n >= 0 && n <= 10000) out.discount_max_bps = bpsToPercent(n);
     } else {
       out[key] = v;
     }
@@ -144,6 +150,17 @@ function schemaFor(key: SettingKey, currentYear: number): z.ZodType<string> {
           return Number(w) * 100 + Number(f.padEnd(2, "0"));
         })
         .refine((bps) => bps <= 3000, "El IVA debe estar entre 0 % y 30 %.")
+        .transform(String);
+    case "discount_max_bps":
+      return z
+        .string()
+        .trim()
+        .regex(/^\d{1,3}([.,]\d{1,2})?$/, "Ingresa un porcentaje con hasta 2 decimales (ej. 10 o 7,5).")
+        .transform((v) => {
+          const [w, f = ""] = v.replace(",", ".").split(".");
+          return Number(w) * 100 + Number(f.padEnd(2, "0"));
+        })
+        .refine((bps) => bps <= 10000, "El tope de descuento debe estar entre 0 % y 100 %.")
         .transform(String);
     case "card_reject_last4":
       return z

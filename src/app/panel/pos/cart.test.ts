@@ -10,8 +10,12 @@ import {
   changeQty,
   filterProducts,
   MAX_QTY,
+  checkoutSignature,
   parseCash,
+  parseDiscountForm,
+  parsePercentToBps,
   previewTotals,
+  previewWithDiscount,
   promotionNames,
   removeItem,
   setQty,
@@ -21,8 +25,8 @@ import {
   type Cart,
 } from "./cart";
 
-const cono: PosProduct = { id: "p1", name: "Cono", priceCents: 200, imageUrl: null, categoryId: "c1", sellableUnits: 3 };
-const copa: PosProduct = { id: "p2", name: "Copa", priceCents: 350, imageUrl: null, categoryId: "c1", sellableUnits: null };
+const cono: PosProduct = { id: "p1", name: "Cono", description: "", priceCents: 200, imageUrl: null, categoryId: "c1", sellableUnits: 3 };
+const copa: PosProduct = { id: "p2", name: "Copa", description: "", priceCents: 350, imageUrl: null, categoryId: "c1", sellableUnits: null };
 const agotado: PosProduct = { ...cono, id: "p3", name: "Palo", sellableUnits: 0 };
 
 describe("carrito", () => {
@@ -144,5 +148,67 @@ describe("centsToInput", () => {
     expect(centsToInput(1024)).toBe("10.24");
     expect(centsToInput(5)).toBe("0.05");
     expect(parseCash(centsToInput(1999))).toBe(1999);
+  });
+});
+
+describe("descuento manual en el POS", () => {
+  const now = 1_700_000_000_000;
+  const promos: Promotion[] = [{ id: "pr1", name: "Cono -10%", kind: "percent", value: 10, scope: "product", productId: "p1", active: true }];
+  const lines = [
+    { productId: "p1", categoryId: "c1", name: "Cono", unitPriceCents: 200, qty: 3 },
+    { productId: "p2", categoryId: "c1", name: "Copa", unitPriceCents: 350, qty: 1 },
+  ];
+  const cart = (): Cart => changeQty(addToCart(addToCart([], cono), copa), "p1", 2);
+  const pct = (bps: number) => ({ kind: "percent" as const, bps, reason: "Cliente frecuente" });
+
+  it("la vista previa coincide con computeTotals del dominio (mismo cálculo que el servidor)", () => {
+    // subtotal 950; promo 60; promocionado 890; 10 % = 89; base 801; IVA 120,15 -> 120; total 921
+    const { totals, error } = previewWithDiscount(cart(), promos, 1500, now, pct(1000), 1000);
+    expect(error).toBeNull();
+    expect(totals).toEqual(computeTotals(lines, promos, 1500, now, pct(1000)));
+    expect(totals).toMatchObject({ subtotalCents: 950, promoDiscountCents: 60, manualDiscountCents: 89, discountCents: 149, baseCents: 801, taxCents: 120, totalCents: 921 });
+    expect(previewTotals(cart(), promos, 1500, now, pct(1000))).toEqual(totals);
+  });
+
+  it("sobre el tope del cajero: error claro y totales SIN descuento; admin (tope null) sí puede", () => {
+    const over = previewWithDiscount(cart(), promos, 1500, now, pct(1500), 1000);
+    expect(over.error).toMatch(/máximo permitido al cajero \(10 %\)/);
+    expect(over.totals).toEqual(previewTotals(cart(), promos, 1500, now));
+    const admin = previewWithDiscount(cart(), promos, 1500, now, pct(1500), null);
+    expect(admin.error).toBeNull();
+    expect(admin.totals?.manualDiscountCents).toBe(134); // 15 % de 890 = 133,5 -> 134
+  });
+
+  it("monto mayor al subtotal del pedido: error; sin descuento o carrito vacío: sin error", () => {
+    expect(previewWithDiscount(cart(), promos, 1500, now, { kind: "amount", cents: 100_000, reason: "Cortesía" }, null).error).toMatch(/no puede superar/);
+    expect(previewWithDiscount(cart(), promos, 1500, now, null, 1000).error).toBeNull();
+    expect(previewWithDiscount([], promos, 1500, now, pct(500), 1000)).toEqual({ totals: null, error: null });
+  });
+
+  it("porcentaje escrito -> bps", () => {
+    expect(parsePercentToBps("10")).toBe(1000);
+    expect(parsePercentToBps(" 7,5 ")).toBe(750);
+    expect(parsePercentToBps("12.25")).toBe(1225);
+    expect(parsePercentToBps("100")).toBe(10000);
+    expect(parsePercentToBps("0,01")).toBe(1);
+    for (const bad of ["0", "100,01", "101", "-5", "1,555", "abc", ""]) expect(parsePercentToBps(bad), bad).toBeNull();
+  });
+
+  it("formulario: valor y motivo con errores por campo", () => {
+    expect(parseDiscountForm("percent", "10", " Cliente frecuente ")).toEqual({ ok: true, value: pct(1000) });
+    expect(parseDiscountForm("amount", "1,50", "Cortesía")).toEqual({ ok: true, value: { kind: "amount", cents: 150, reason: "Cortesía" } });
+    expect(parseDiscountForm("percent", "abc", "Cortesía")).toMatchObject({ ok: false, field: "value" });
+    expect(parseDiscountForm("amount", "0", "Cortesía")).toMatchObject({ ok: false, field: "value" });
+    expect(parseDiscountForm("amount", "1.555", "Cortesía")).toMatchObject({ ok: false, field: "value" });
+    expect(parseDiscountForm("percent", "10", "ab")).toMatchObject({ ok: false, field: "reason" });
+    expect(parseDiscountForm("percent", "10", "x".repeat(121))).toMatchObject({ ok: false, field: "reason" });
+  });
+
+  it("la clave de idempotencia cambia cuando cambia el descuento", () => {
+    const c = cart();
+    expect(checkoutSignature(c, null)).toBe(checkoutSignature(c, null, null));
+    expect(checkoutSignature(c, null, pct(1000))).not.toBe(checkoutSignature(c, null));
+    expect(checkoutSignature(c, null, pct(1000))).not.toBe(checkoutSignature(c, null, pct(500)));
+    expect(checkoutSignature(c, null, pct(1000))).toBe(checkoutSignature(c, null, pct(1000)));
   });
 });

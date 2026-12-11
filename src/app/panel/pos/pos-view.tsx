@@ -13,6 +13,9 @@ import { BagIcon, SearchIcon } from "@/components/ui/icons";
 import { INDICATOR_BASE, useSlidingIndicator } from "@/components/ui/use-sliding-indicator";
 import { ProductVisual } from "@/components/product-visual";
 import { productVisual } from "@/components/product-visual-data";
+import type { Role } from "@/lib/auth/permissions";
+import { assertWithinCashierCap, formatBps, resolveManualDiscount, type ManualDiscountInput } from "@/lib/domain/discount";
+import { DomainError } from "@/lib/domain/errors";
 import type { PosCatalog, PosProduct } from "@/lib/services/pos-catalog";
 import {
   addToCart,
@@ -21,6 +24,7 @@ import {
   checkoutSignature,
   filterProducts,
   previewTotals,
+  previewWithDiscount,
   promotionNames,
   removeItem,
   syncWithCatalog,
@@ -34,12 +38,13 @@ import type { CustomerView } from "./types";
 
 const ALL = "todas";
 
-export function PosView({ catalog }: { catalog: PosCatalog }) {
+export function PosView({ catalog, role }: { catalog: PosCatalog; role: Role }) {
   const router = useRouter();
   const [cart, setCart] = useState<Cart>([]);
   const [categoryId, setCategoryId] = useState(ALL);
   const [query, setQuery] = useState("");
   const [customer, setCustomer] = useState<CustomerView | null>(null);
+  const [discount, setDiscount] = useState<ManualDiscountInput | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [customerOpen, setCustomerOpen] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
@@ -94,10 +99,26 @@ export function PosView({ catalog }: { catalog: PosCatalog }) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const totals = useMemo(
-    () => previewTotals(cart, catalog.promotions, catalog.ivaBps, nowMs),
-    [cart, catalog.promotions, catalog.ivaBps, nowMs],
+  // Tope del cajero (null = administrador, sin tope). El servidor lo valida de nuevo al cobrar.
+  const capBps = role === "admin" ? null : catalog.discountMaxBps;
+  const discountCapLabel = capBps === null ? null : `máx. ${formatBps(capBps)}`;
+  const { totals, error: discountError } = useMemo(
+    () => previewWithDiscount(cart, catalog.promotions, catalog.ivaBps, nowMs, discount, capBps),
+    [cart, catalog.promotions, catalog.ivaBps, nowMs, discount, capBps],
   );
+  /** Misma validación que el servidor sobre el pedido actual (base promocionada y tope). */
+  function validateDiscount(d: ManualDiscountInput): string | null {
+    const plain = previewTotals(cart, catalog.promotions, catalog.ivaBps, nowMs);
+    if (!plain) return "Agregue productos al pedido antes de aplicar un descuento.";
+    const promoted = plain.subtotalCents - plain.promoDiscountCents;
+    try {
+      resolveManualDiscount(d, promoted);
+      if (capBps !== null) assertWithinCashierCap(d, promoted, capBps);
+      return null;
+    } catch (e) {
+      return e instanceof DomainError ? e.message : "Descuento inválido.";
+    }
+  }
   const promoNames = useMemo(
     () => (totals ? promotionNames(totals, catalog.promotions) : new Map<string, string>()),
     [totals, catalog.promotions],
@@ -125,13 +146,14 @@ export function PosView({ catalog }: { catalog: PosCatalog }) {
   function startNewOrder() {
     setCart([]);
     setCustomer(null);
+    setDiscount(null);
     setNotice(null);
     payKeyRef.current = null;
   }
 
   /** Reutiliza la clave mientras el carrito/cliente no cambien (reintentos); si cambian, genera otra. */
   function openPayment() {
-    const sig = checkoutSignature(cart, customer?.id ?? null);
+    const sig = checkoutSignature(cart, customer?.id ?? null, discount);
     if (payKeyRef.current?.sig !== sig) payKeyRef.current = { sig, key: crypto.randomUUID() };
     setPayKey(payKeyRef.current.key);
     setSheetOpen(false);
@@ -146,6 +168,12 @@ export function PosView({ catalog }: { catalog: PosCatalog }) {
       ivaBps={catalog.ivaBps}
       customer={customer}
       visualOf={(id) => ({ imageUrl: productById.get(id)?.imageUrl ?? null, kind: kindById.get(id) })}
+      discount={discount}
+      discountError={discountError}
+      discountCapLabel={discountCapLabel}
+      validateDiscount={validateDiscount}
+      onApplyDiscount={setDiscount}
+      onRemoveDiscount={() => setDiscount(null)}
       onChangeCustomer={() => setCustomerOpen(true)}
       onDelta={(id, d) => setCart((c) => changeQty(c, id, d))}
       onRemove={(id) => setCart((c) => removeItem(c, id))}
@@ -292,6 +320,7 @@ export function PosView({ catalog }: { catalog: PosCatalog }) {
         onClose={() => setPayOpen(false)}
         cart={cart}
         totals={totals}
+        discount={discount}
         customer={customer}
         idempotencyKey={payKey}
         rejectLast4={catalog.rejectLast4}
@@ -315,6 +344,7 @@ export function PosView({ catalog }: { catalog: PosCatalog }) {
             className="sm:flex-1"
             onClick={() => {
               setCart([]);
+              setDiscount(null);
               payKeyRef.current = null;
               setClearOpen(false);
               setSheetOpen(false);

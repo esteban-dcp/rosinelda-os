@@ -61,6 +61,16 @@ describe("getPosCatalog", () => {
     expect(c.rejectLast4).toEqual(["0000", "1111"]);
   });
 
+  it("expone el tope de descuento del cajero (por defecto 10 %) y valida el ajuste", async () => {
+    expect((await getPosCatalog({ db })).discountMaxBps).toBe(1000);
+    await db.update(settings).set({ value: "2500" }).where(eq(settings.key, "discount_max_bps"));
+    expect((await getPosCatalog({ db })).discountMaxBps).toBe(2500);
+    await db.delete(settings).where(eq(settings.key, "discount_max_bps"));
+    expect((await getPosCatalog({ db })).discountMaxBps).toBe(1000);
+    await db.insert(settings).values({ key: "discount_max_bps", value: "20000" });
+    await expect(getPosCatalog({ db })).rejects.toMatchObject({ code: "CONFIG_INVALIDA" });
+  });
+
   it("falla si falta el IVA", async () => {
     await db.delete(settings).where(eq(settings.key, "iva_bps"));
     await expect(getPosCatalog({ db })).rejects.toMatchObject({ code: "CONFIG_INVALIDA" });

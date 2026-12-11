@@ -201,6 +201,15 @@ export const sales = sqliteTable(
     // Clave de idempotencia del cobro (UUID del POS). NULL = venta sin clave; en SQLite los
     // NULL no chocan en un índice UNIQUE, así que solo las claves reales se vuelven únicas.
     idempotencyKey: text("idempotency_key"),
+    // Descuento manual del pedido. `discount_cents` ya lo incluye (promociones + manual);
+    // `manual_discount_cents` es solo la parte manual (0 = sin descuento manual).
+    // Los CHECK (cents >= 0; bps entre 0 y 10000) viven en la migración 0002 como CHECK de columna
+    // (ADD COLUMN aditivo, sin reconstruir la tabla); drizzle no los modela a nivel de columna.
+    manualDiscountCents: integer("manual_discount_cents").notNull().default(0),
+    // Puntos básicos pedidos (1000 = 10 %); NULL si fue monto fijo o no hay descuento manual.
+    manualDiscountBps: integer("manual_discount_bps"),
+    manualDiscountReason: text("manual_discount_reason"),
+    manualDiscountBy: text("manual_discount_by").references(() => users.id),
     createdAt: createdAt(),
   },
   (t) => [

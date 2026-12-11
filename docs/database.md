@@ -13,6 +13,7 @@ pnpm db:seed       # datos de demostración (--reset borra y repuebla)
 ```mermaid
 erDiagram
   users ||--o{ sales : "cajero"
+  users ||--o{ sales : "descuento manual (manual_discount_by)"
   users ||--o{ payment_attempts : "cajero"
   users ||--o{ stock_movements : "registra"
   users ||--o{ invoices : "anula (voided_by)"
@@ -118,6 +119,10 @@ erDiagram
     int total_cents
     int iva_bps
     text idempotency_key UK "nullable"
+    int manual_discount_cents "default 0, CHECK >= 0"
+    int manual_discount_bps "nullable, CHECK 0..10000"
+    text manual_discount_reason "nullable"
+    text manual_discount_by FK "nullable"
     int created_at
   }
   sale_items {
@@ -167,7 +172,21 @@ erDiagram
   }
 ```
 
-`counters` y `settings` no tienen relaciones: son tablas de clave-valor (el secuencial de factura y la configuración del negocio, incluida la tasa de IVA).
+### `sales` (descuentos)
+
+| Columna | Significado |
+|---|---|
+| `subtotal_cents` | Suma de líneas sin descuentos (precios sin IVA). |
+| `discount_cents` | Descuento TOTAL = promociones + descuento manual. Igual a la suma de `sale_items.discount_cents`. |
+| `manual_discount_cents` | Parte manual del descuento (0 = sin descuento manual). `CHECK >= 0`. El resto (`discount_cents - manual_discount_cents`) son promociones. |
+| `manual_discount_bps` | Puntos básicos pedidos (1000 = 10 %); `NULL` si fue monto fijo o no hay descuento manual. `CHECK` entre 0 y 10000. |
+| `manual_discount_reason` | Motivo obligatorio (3 a 120 caracteres); `NULL` sin descuento manual. |
+| `manual_discount_by` | Usuario que lo aplicó (FK a `users`); `NULL` sin descuento manual. |
+| `tax_cents`, `total_cents` | IVA (una sola vez, half-up) sobre `subtotal - discount_cents` y total. |
+
+Invariantes: `subtotal_cents - discount_cents = base`, `base + tax_cents = total_cents` y `suma(sale_items.line_total_cents) = base`. Las columnas `manual_discount_*` se añadieron en la migración `0002` con `ALTER TABLE ... ADD COLUMN` (aditiva; las ventas anteriores quedan en 0/`NULL`). Los `CHECK` son de columna.
+
+`counters` y `settings` no tienen relaciones: son tablas de clave-valor (el secuencial de factura y la configuración del negocio, incluida la tasa de IVA y `discount_max_bps`, el tope de descuento manual del cajero).
 
 ## Decisiones de diseño
 
@@ -184,3 +203,5 @@ erDiagram
 **Numeración de facturas con `counters`.** El número de factura sale de la fila `counters('invoice')`, incrementada de forma atómica dentro de la misma transacción que crea la factura. `invoices.number`, `invoices.number_label` (formato `001-001-000000123`, con establecimiento y punto tomados de `settings`) y `invoices.sale_id` son `UNIQUE`, así que la base garantiza una factura por venta y números sin repetirse; una factura anulada conserva su número y cambia solo de estado.
 
 **Idempotencia del cobro (`sales.idempotency_key`).** El POS genera un UUID por intento de cobro y `createSale` lo guarda en `sales.idempotency_key`, con índice `UNIQUE` (los `NULL` de ventas sin clave no chocan). Un reintento con la misma clave (p. ej. tras perder la respuesta por la red) devuelve la venta y la factura originales sin escribir, descontar stock ni avanzar el secuencial; la misma clave con otro cajero, cliente, carrito o método es un error. Un pago rechazado o un faltante de stock no crean venta, así que no consumen la clave.
+
+**Descuento manual del pedido.** Se aplica después de las promociones por línea, sobre el subtotal ya promocionado, y se reparte entre las líneas por mayor resto: `sale_items.discount_cents` incluye la parte prorrateada y la suma de todas las líneas coincide con `sales.discount_cents`, de modo que `discount_cents`, la base y el IVA cuadran al centavo y el tablero (`consistent`) no cambia. `manual_discount_*` conserva el detalle (monto, % pedido, motivo, quién). Anular la factura repone stock igual y la venta anulada conserva el descuento. Ver ADR en [decisiones.md](decisiones.md).

@@ -1,4 +1,6 @@
+import { BrandMark } from "@/components/brand/brand-mark";
 import { formatCents } from "@/components/ui/format";
+import { formatBps } from "@/lib/domain/discount";
 import type { getInvoiceDetail, getIssuerInfo } from "@/lib/services/invoices";
 import { formatDateTime, PAYMENT_LABEL } from "./list-params";
 import { StatusBadge } from "./status-badge";
@@ -45,6 +47,9 @@ export function InvoiceDocument({ d, issuer, voidedByName }: { d: Detail; issuer
       )}
 
       <header className="border-b border-dashed border-line-strong pb-3 text-center">
+        <span className="mx-auto mb-2 grid size-20 place-items-center rounded-full bg-plate p-1">
+          <BrandMark size={72} alt="" className="h-full w-auto" />
+        </span>
         <p className="inv-title font-display text-xl font-bold">{issuer.legalName}</p>
         {issuer.ruc && <p>RUC: {issuer.ruc}</p>}
         {issuer.address && <p>{issuer.address}</p>}
@@ -92,8 +97,22 @@ export function InvoiceDocument({ d, issuer, voidedByName }: { d: Detail; issuer
       <dl className="mt-3 grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 text-right">
         <dt>Subtotal</dt>
         <dd className="tabular-nums">{formatCents(totals.subtotalCents)}</dd>
-        <dt>Descuentos</dt>
-        <dd className="tabular-nums">{totals.discountCents ? `-${formatCents(totals.discountCents)}` : formatCents(0)}</dd>
+        {totals.manualDiscountCents > 0 ? (
+          <>
+            <dt>Promociones</dt>
+            <dd className="tabular-nums">{totals.promoDiscountCents ? `-${formatCents(totals.promoDiscountCents)}` : formatCents(0)}</dd>
+            <dt>
+              Descuento manual
+              {totals.manualDiscountBps !== null ? ` ${formatBps(totals.manualDiscountBps)}` : ""} ({totals.manualDiscountReason})
+            </dt>
+            <dd className="tabular-nums">-{formatCents(totals.manualDiscountCents)}</dd>
+          </>
+        ) : (
+          <>
+            <dt>Descuentos</dt>
+            <dd className="tabular-nums">{totals.discountCents ? `-${formatCents(totals.discountCents)}` : formatCents(0)}</dd>
+          </>
+        )}
         <dt>Base imponible</dt>
         <dd className="tabular-nums">{formatCents(totals.baseCents)}</dd>
         <dt>IVA {totals.ivaBps / 100} %</dt>

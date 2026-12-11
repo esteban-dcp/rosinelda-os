@@ -2,6 +2,8 @@
  * Lógica pura del carrito del punto de venta (sin React). Todo lo que se muestra aquí es una
  * VISTA PREVIA: el servidor recalcula con los precios de la BD al cobrar (createSale).
  */
+import { assertWithinCashierCap, MAX_DISCOUNT_BPS, normalizeDiscountReason, type ManualDiscountInput } from "@/lib/domain/discount";
+import { DomainError } from "@/lib/domain/errors";
 import { parseMoneyToCents } from "@/lib/domain/money";
 import { computeTotals, type Promotion, type Totals } from "@/lib/domain/totals";
 import type { PosProduct } from "@/lib/services/pos-catalog";
@@ -57,9 +59,10 @@ export function changeQty(cart: Cart, productId: string, delta: number): Cart {
  * Firma del contenido a cobrar (líneas y cliente). Mientras no cambie, el POS reutiliza la misma
  * clave de idempotencia; si cambia, se genera otra (es otro cobro).
  */
-export function checkoutSignature(cart: Cart, customerId: string | null): string {
+export function checkoutSignature(cart: Cart, customerId: string | null, discount: ManualDiscountInput | null = null): string {
   const lines = [...cart].map((i) => `${i.productId}:${i.qty}`).sort();
-  return `${customerId ?? "-"}|${lines.join(",")}`;
+  const d = discount ? `${discount.kind}:${discount.kind === "percent" ? discount.bps : discount.cents}:${discount.reason}` : "-";
+  return `${customerId ?? "-"}|${lines.join(",")}|${d}`;
 }
 
 export function removeItem(cart: Cart, productId: string): Cart {
@@ -90,14 +93,76 @@ export function toCheckoutLines(cart: Cart): { productId: string; qty: number }[
 }
 
 /** Vista previa con las mismas reglas del dominio; null si el carrito está vacío o los datos son inválidos. */
-export function previewTotals(cart: Cart, promotions: readonly Promotion[], ivaBps: number, nowMs: number): Totals | null {
+export function previewTotals(
+  cart: Cart,
+  promotions: readonly Promotion[],
+  ivaBps: number,
+  nowMs: number,
+  manual: ManualDiscountInput | null = null,
+): Totals | null {
   if (cart.length === 0) return null;
   try {
     const lines = cart.map(({ productId, categoryId, name, unitPriceCents, qty }) => ({ productId, categoryId, name, unitPriceCents, qty }));
-    return computeTotals(lines, promotions, ivaBps, nowMs);
+    return computeTotals(lines, promotions, ivaBps, nowMs, manual);
   } catch {
     return null;
   }
+}
+
+/**
+ * Vista previa con descuento manual y las mismas reglas que el servidor (base promocionada, tope del
+ * cajero). Si el descuento deja de ser válido (p. ej. cambió el carrito) devuelve el error y los totales
+ * SIN descuento. `capBps` = tope del cajero; null = administrador (sin tope, hasta 100 %).
+ */
+export function previewWithDiscount(
+  cart: Cart,
+  promotions: readonly Promotion[],
+  ivaBps: number,
+  nowMs: number,
+  manual: ManualDiscountInput | null,
+  capBps: number | null,
+): { totals: Totals | null; error: string | null } {
+  const plain = previewTotals(cart, promotions, ivaBps, nowMs);
+  if (!manual || !plain) return { totals: plain, error: null };
+  try {
+    const lines = cart.map(({ productId, categoryId, name, unitPriceCents, qty }) => ({ productId, categoryId, name, unitPriceCents, qty }));
+    const totals = computeTotals(lines, promotions, ivaBps, nowMs, manual);
+    if (capBps !== null) assertWithinCashierCap(manual, plain.subtotalCents - plain.promoDiscountCents, capBps);
+    return { totals, error: null };
+  } catch (e) {
+    return { totals: plain, error: e instanceof DomainError ? e.message : "Descuento inválido." };
+  }
+}
+
+/** Porcentaje escrito ('10', '7,5') -> bps (null si es inválido o pasa de 100 %). */
+export function parsePercentToBps(text: string): number | null {
+  const m = /^(\d{1,3})(?:[.,](\d{1,2}))?$/.exec(text.trim());
+  if (!m) return null;
+  const bps = Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0"));
+  return bps >= 1 && bps <= MAX_DISCOUNT_BPS ? bps : null;
+}
+
+export type DiscountParse = { ok: true; value: ManualDiscountInput } | { ok: false; field: "value" | "reason"; message: string };
+
+/** Convierte lo escrito en el control de descuento a un ManualDiscountInput (solo forma y motivo). */
+export function parseDiscountForm(kind: "percent" | "amount", valueText: string, reasonText: string): DiscountParse {
+  let reason: string;
+  let value: ManualDiscountInput;
+  if (kind === "percent") {
+    const bps = parsePercentToBps(valueText);
+    if (bps === null) return { ok: false, field: "value", message: "Escriba un porcentaje entre 0,01 y 100 (hasta 2 decimales)." };
+    value = { kind, bps, reason: "" };
+  } else {
+    const cents = parseMoneyToCents(valueText);
+    if (cents === null || cents < 1) return { ok: false, field: "value", message: "Escriba un monto válido mayor a $0, por ejemplo 1.50." };
+    value = { kind, cents, reason: "" };
+  }
+  try {
+    reason = normalizeDiscountReason(reasonText);
+  } catch (e) {
+    return { ok: false, field: "reason", message: e instanceof DomainError ? e.message : "Motivo inválido." };
+  }
+  return { ok: true, value: { ...value, reason } };
 }
 
 /** Nombre de la promoción aplicada a cada línea con descuento (para mostrarlo en el carrito). */
@@ -105,7 +170,7 @@ export function promotionNames(totals: Totals, promotions: readonly Promotion[])
   const names = new Map(promotions.map((p) => [p.id, p.name]));
   const out = new Map<string, string>();
   for (const l of totals.lines) {
-    if (l.promotionId && l.discountCents > 0) out.set(l.productId, names.get(l.promotionId) ?? "Promoción");
+    if (l.promotionId && l.promoDiscountCents > 0) out.set(l.productId, names.get(l.promotionId) ?? "Promoción");
   }
   return out;
 }

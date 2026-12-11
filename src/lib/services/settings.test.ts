@@ -46,6 +46,36 @@ describe("getSettingsForm", () => {
   });
 });
 
+describe("discount_max_bps (tope de descuento del cajero)", () => {
+  const stored = async () => (await db.select().from(settings).where(eq(settings.key, "discount_max_bps")))[0]?.value;
+
+  it("se edita en % y se guarda en bps; se muestra sin ceros sobrantes", async () => {
+    expect((await getSettingsForm(deps())).discount_max_bps).toBe("10");
+    expect((await save({ discount_max_bps: "7,5" })).discount_max_bps).toBe("7,5");
+    expect(await stored()).toBe("750");
+    await save({ discount_max_bps: "0" });
+    expect(await stored()).toBe("0");
+    await save({ discount_max_bps: "100" });
+    expect(await stored()).toBe("10000");
+    await save({ discount_max_bps: "12.25" });
+    expect(await stored()).toBe("1225");
+    expect((await getSettingsForm(deps())).discount_max_bps).toBe("12,25");
+  });
+
+  it("valida 0 a 100 con hasta 2 decimales y no guarda nada si falla", async () => {
+    for (const bad of ["100,01", "101", "-1", "abc", "", "5,555", "1e2"]) {
+      const e = await fieldErrors({ discount_max_bps: bad });
+      expect(e.discount_max_bps, bad).toBeTruthy();
+    }
+    expect(await stored()).toBe("1000");
+  });
+
+  it("un valor guardado inválido se muestra como el default", async () => {
+    await db.update(settings).set({ value: "99999" }).where(eq(settings.key, "discount_max_bps"));
+    expect((await getSettingsForm(deps())).discount_max_bps).toBe("10");
+  });
+});
+
 describe("updateSettings", () => {
   it("guarda un parche válido (IVA en % → bps) y devuelve el formulario", async () => {
     const f = await save({

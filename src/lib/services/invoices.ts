@@ -127,6 +127,11 @@ export async function getInvoiceDetail(deps: Deps, id: string) {
     totals: {
       subtotalCents: sale.subtotalCents,
       discountCents: sale.discountCents,
+      /** Parte de promociones y parte manual del descuento total (discountCents = ambas). */
+      promoDiscountCents: sale.discountCents - sale.manualDiscountCents,
+      manualDiscountCents: sale.manualDiscountCents,
+      manualDiscountBps: sale.manualDiscountBps,
+      manualDiscountReason: sale.manualDiscountReason,
       baseCents: sale.subtotalCents - sale.discountCents,
       taxCents: sale.taxCents,
       totalCents: sale.totalCents,
