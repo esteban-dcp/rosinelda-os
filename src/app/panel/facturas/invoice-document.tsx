@@ -93,7 +93,10 @@ export function InvoiceDocument({ d, issuer, voidedByName }: { d: Detail; issuer
           {items.map((it) => (
             <tr key={it.id} className="border-b border-line align-top">
               <td className="py-1.5 pr-1 tabular-nums">{it.qty}</td>
-              <td className="py-1.5 pr-1">{it.name}</td>
+              <td className="py-1.5 pr-1">
+                {it.name}
+                {totals.loyaltyProductId === it.productId && <span className="block text-xs text-muted">1 gratis · premio de fidelidad</span>}
+              </td>
               <td className="py-1.5 pr-1 text-right tabular-nums">{formatCents(it.unitPriceCents)}</td>
               <td className="py-1.5 pr-1 text-right tabular-nums">{it.discountCents ? `-${formatCents(it.discountCents)}` : "—"}</td>
               <td className="py-1.5 text-right font-semibold tabular-nums">{formatCents(it.lineTotalCents)}</td>
@@ -105,15 +108,25 @@ export function InvoiceDocument({ d, issuer, voidedByName }: { d: Detail; issuer
       <dl className="mt-3 grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 text-right">
         <dt>Subtotal</dt>
         <dd className="tabular-nums">{formatCents(totals.subtotalCents)}</dd>
-        {totals.manualDiscountCents > 0 ? (
+        {totals.manualDiscountCents > 0 || totals.loyaltyDiscountCents > 0 ? (
           <>
             <dt>Promociones</dt>
             <dd className="tabular-nums">{totals.promoDiscountCents ? `-${formatCents(totals.promoDiscountCents)}` : formatCents(0)}</dd>
-            <dt>
-              Descuento manual
-              {totals.manualDiscountBps !== null ? ` ${formatBps(totals.manualDiscountBps)}` : ""} ({totals.manualDiscountReason})
-            </dt>
-            <dd className="tabular-nums">-{formatCents(totals.manualDiscountCents)}</dd>
+            {totals.loyaltyDiscountCents > 0 && (
+              <>
+                <dt>Premio de fidelidad (helado gratis)</dt>
+                <dd className="tabular-nums">-{formatCents(totals.loyaltyDiscountCents)}</dd>
+              </>
+            )}
+            {totals.manualDiscountCents > 0 && (
+              <>
+                <dt>
+                  Descuento manual
+                  {totals.manualDiscountBps !== null ? ` ${formatBps(totals.manualDiscountBps)}` : ""} ({totals.manualDiscountReason})
+                </dt>
+                <dd className="tabular-nums">-{formatCents(totals.manualDiscountCents)}</dd>
+              </>
+            )}
           </>
         ) : (
           <>

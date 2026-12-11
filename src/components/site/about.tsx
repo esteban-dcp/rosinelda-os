@@ -67,6 +67,17 @@ export async function About() {
               </div>
             ))}
           </dl>
+          {s.loyaltyEnabled && (
+            <p className="mt-6 inline-flex max-w-full items-center gap-3 rounded-[1.25rem] bg-accent px-5 py-3 text-on-accent">
+              <span aria-hidden className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-plate font-display text-lg font-extrabold text-primary-text">
+                {s.loyaltyEvery}
+              </span>
+              <span className="min-w-0 font-semibold">
+                <span className="block text-xs font-bold uppercase tracking-[0.14em]">Programa de puntos</span>
+                Cada {s.loyaltyEvery} compras, un helado gratis. Pide que te identifiquen en caja.
+              </span>
+            </p>
+          )}
         </Reveal>
       </div>
     </section>

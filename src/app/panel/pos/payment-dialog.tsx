@@ -37,12 +37,16 @@ type Props = {
   totals: Totals | null;
   /** Descuento manual aplicado: se manda al servidor, que lo recalcula y valida (tope del cajero). */
   discount: ManualDiscountInput | null;
+  /** Producto de la línea que se lleva el helado gratis (premio de fidelidad); null = sin canje. El servidor lo valida. */
+  loyaltyProductId: string | null;
   customer: CustomerView | null;
   /** Misma clave en todos los reintentos del mismo carrito: el servidor no duplica la venta. */
   idempotencyKey: string;
   rejectLast4: string[];
   onSold: () => void;
   onStale: () => void;
+  /** El servidor rechazó el premio (no disponible, cliente, línea...): el POS lo quita y vuelve a consultar. */
+  onPrizeRejected: () => void;
 };
 
 export function PaymentDialog({ open, onClose, ...rest }: Props) {
@@ -58,11 +62,13 @@ function Body({
   cart,
   totals,
   discount,
+  loyaltyProductId,
   customer,
   idempotencyKey,
   rejectLast4,
   onSold,
   onStale,
+  onPrizeRejected,
   onClose,
   onClosable,
 }: Omit<Props, "open"> & { onClosable: (v: boolean) => void }) {
@@ -106,10 +112,12 @@ function Body({
         customerId: customer?.id,
         payment,
         ...(discount ? { manualDiscount: discount } : {}),
+        ...(loyaltyProductId ? { loyaltyRedemption: { productId: loyaltyProductId } } : {}),
         idempotencyKey,
       });
       if (result.ok) onSold();
       else if (result.kind === "sin_stock") onStale();
+      else if (result.kind === "validacion" && result.code.startsWith("PREMIO_")) onPrizeRejected();
       setPhase({ name: "done", result });
     } catch {
       setPhase({ name: "neterr" });
@@ -155,7 +163,7 @@ function Body({
       }}
     >
       <div className="rounded-[1.25rem] bg-brand-1-soft px-4 py-3" aria-live="polite">
-        {totals && totals.manualDiscountCents > 0 && (
+        {totals && (totals.manualDiscountCents > 0 || totals.loyaltyDiscountCents > 0) && (
           <dl className="mb-2 flex flex-col gap-0.5 text-sm">
             <div className="flex justify-between gap-3">
               <dt className="text-muted">Subtotal</dt>
@@ -167,10 +175,18 @@ function Body({
                 <dd className="text-success" data-num>−{formatCents(totals.promoDiscountCents)}</dd>
               </div>
             )}
-            <div className="flex justify-between gap-3">
-              <dt className="min-w-0 truncate text-muted">Descuento manual ({totals.manualDiscountReason})</dt>
-              <dd className="shrink-0 text-success" data-num>−{formatCents(totals.manualDiscountCents)}</dd>
-            </div>
+            {totals.loyaltyDiscountCents > 0 && (
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted">Premio de fidelidad (helado gratis)</dt>
+                <dd className="text-success" data-num>−{formatCents(totals.loyaltyDiscountCents)}</dd>
+              </div>
+            )}
+            {totals.manualDiscountCents > 0 && (
+              <div className="flex justify-between gap-3">
+                <dt className="min-w-0 truncate text-muted">Descuento manual ({totals.manualDiscountReason})</dt>
+                <dd className="shrink-0 text-success" data-num>−{formatCents(totals.manualDiscountCents)}</dd>
+              </div>
+            )}
           </dl>
         )}
         <p className="flex items-baseline justify-between">
@@ -332,6 +348,7 @@ function Result({ result, onRetry, onClose }: { result: CheckoutResult; onRetry:
             )}
           </div>
         </Celebration>
+        {result.loyalty && <LoyaltyMessage result={result} />}
         {result.manualDiscountCents > 0 && (
           <p className="rounded-[1.1rem] bg-success-bg p-3 text-success" data-num>
             Descuento manual aplicado: −{formatCents(result.manualDiscountCents)}
@@ -441,6 +458,30 @@ function Result({ result, onRetry, onClose }: { result: CheckoutResult; onRetry:
         </>
       );
   }
+}
+
+/** Mensaje de fidelidad tras la venta: canje aplicado, compra sumada o premio ganado. */
+function LoyaltyMessage({ result }: { result: Extract<CheckoutResult, { ok: true }> }) {
+  const l = result.loyalty;
+  if (!l) return null;
+  return (
+    <div className="flex flex-col gap-2" data-num>
+      {l.redeemedNow && result.loyaltyDiscountCents > 0 && (
+        <p className="rounded-[1.1rem] bg-accent p-3 font-semibold text-on-accent">
+          Helado gratis canjeado: −{formatCents(result.loyaltyDiscountCents)}
+        </p>
+      )}
+      {l.earnedNow ? (
+        <p role="status" className="vp-pop rounded-[1.1rem] bg-success-bg p-3 font-semibold text-success">
+          ¡Ganó un helado gratis para su próxima compra!
+        </p>
+      ) : (
+        <p role="status" className="rounded-[1.1rem] bg-surface-2 p-3">
+          Suma 1 compra: ahora <strong>{l.cycle} de {l.every}</strong>
+        </p>
+      )}
+    </div>
+  );
 }
 
 /** Envoltorio que lanza las chispas una vez al montarse (venta cerrada). */

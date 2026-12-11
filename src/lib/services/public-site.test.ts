@@ -30,6 +30,25 @@ describe("querySettings", () => {
   });
 });
 
+describe("querySettings: programa de puntos", () => {
+  it("por defecto activado con N = 10; lee N y el interruptor; nunca expone el tope", async () => {
+    expect(await querySettings(t.db)).toMatchObject({ loyaltyEnabled: true, loyaltyEvery: 10 });
+    await t.db.insert(settings).values([
+      { key: "loyalty_every", value: "8" },
+      { key: "loyalty_enabled", value: "0" },
+      { key: "loyalty_reward_cap_cents", value: "450" },
+    ]);
+    const s = await querySettings(t.db);
+    expect(s).toMatchObject({ loyaltyEnabled: false, loyaltyEvery: 8 });
+    expect(Object.keys(s).join(",")).not.toMatch(/cap/i);
+  });
+
+  it("un N corrupto cae al defecto", async () => {
+    await t.db.insert(settings).values({ key: "loyalty_every", value: "mil" });
+    expect((await querySettings(t.db)).loyaltyEvery).toBe(10);
+  });
+});
+
 describe("queryMenu", () => {
   it("solo productos activos, omite categorías vacías y respeta el orden", async () => {
     await t.db.insert(categories).values({ id: "c-vacia", name: "Vacía", kind: "otro", sort: 0 });

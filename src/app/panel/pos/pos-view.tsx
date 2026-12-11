@@ -16,6 +16,7 @@ import { productVisual } from "@/components/product-visual-data";
 import type { Role } from "@/lib/auth/permissions";
 import { assertWithinCashierCap, formatBps, resolveManualDiscount, type ManualDiscountInput } from "@/lib/domain/discount";
 import { DomainError } from "@/lib/domain/errors";
+import type { LoyaltyRewardInput } from "@/lib/domain/totals";
 import type { PosCatalog, PosProduct } from "@/lib/services/pos-catalog";
 import {
   addToCart,
@@ -23,8 +24,9 @@ import {
   changeQty,
   checkoutSignature,
   filterProducts,
+  loyaltyOptions,
+  previewOrder,
   previewTotals,
-  previewWithDiscount,
   promotionNames,
   removeItem,
   syncWithCatalog,
@@ -32,11 +34,13 @@ import {
 } from "./cart";
 import { addBuildToCart, builderCatalog, builderLines, canBuild, scoopStack, validateSelection, type Selection } from "./builder-core";
 import { BuilderDialog } from "./builder-dialog";
+import { loyaltyStatus } from "./actions";
 import { CartPanel } from "./cart-panel";
 import { CustomerDialog } from "./customer-dialog";
+import { LoyaltyCard, LoyaltyRedeemDialog, type LoyaltyCardState } from "./loyalty-card";
 import { PaymentDialog } from "./payment-dialog";
 import { ProductGrid } from "./product-grid";
-import type { CustomerView } from "./types";
+import type { CustomerView, LoyaltyResult } from "./types";
 
 const ALL = "todas";
 
@@ -47,6 +51,12 @@ export function PosView({ catalog, role }: { catalog: PosCatalog; role: Role }) 
   const [query, setQuery] = useState("");
   const [customer, setCustomer] = useState<CustomerView | null>(null);
   const [discount, setDiscount] = useState<ManualDiscountInput | null>(null);
+  // Premio de fidelidad: producto de la línea que se lleva el helado gratis (null = sin canje).
+  const [redeemId, setRedeemId] = useState<string | null>(null);
+  const [redeemOpen, setRedeemOpen] = useState(false);
+  // Estado de fidelidad del cliente elegido; `key` = cliente + versión, para no mostrar datos de otra consulta.
+  const [loyaltyTick, setLoyaltyTick] = useState(0);
+  const [loyaltyFetched, setLoyaltyFetched] = useState<{ key: string; result: LoyaltyResult } | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [customerOpen, setCustomerOpen] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
@@ -63,6 +73,7 @@ export function PosView({ catalog, role }: { catalog: PosCatalog; role: Role }) 
   const payKeyRef = useRef<{ sig: string; key: string } | null>(null);
   const [payKey, setPayKey] = useState("");
 
+  const loyaltyOn = catalog.loyalty.enabled;
   const allProducts = useMemo(() => catalog.categories.flatMap((c) => c.products), [catalog]);
   // Tipo de categoría y foto por producto: eligen la ilustración y la miniatura del pedido.
   const kindById = useMemo(
@@ -91,6 +102,19 @@ export function PosView({ catalog, role }: { catalog: PosCatalog; role: Role }) 
     return () => clearInterval(t);
   }, []);
 
+  // Consulta el progreso de fidelidad al elegir cliente (y tras cada cambio de cliente o venta).
+  useEffect(() => {
+    if (!customer || !loyaltyOn) return;
+    let alive = true;
+    const key = `${customer.id}:${loyaltyTick}`;
+    loyaltyStatus(customer.id)
+      .then((result) => alive && setLoyaltyFetched({ key, result }))
+      .catch(() => alive && setLoyaltyFetched({ key, result: { ok: false, message: "No se pudo consultar los puntos. Revise la conexión." } }));
+    return () => {
+      alive = false;
+    };
+  }, [customer, loyaltyOn, loyaltyTick]);
+
   // Atajo: "/" o Ctrl+K enfocan la búsqueda.
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -109,15 +133,22 @@ export function PosView({ catalog, role }: { catalog: PosCatalog; role: Role }) 
   // Tope del cajero (null = administrador, sin tope). El servidor lo valida de nuevo al cobrar.
   const capBps = role === "admin" ? null : catalog.discountMaxBps;
   const discountCapLabel = capBps === null ? null : `máx. ${formatBps(capBps)}`;
-  const { totals, error: discountError } = useMemo(
-    () => previewWithDiscount(cart, catalog.promotions, catalog.ivaBps, nowMs, discount, capBps),
-    [cart, catalog.promotions, catalog.ivaBps, nowMs, discount, capBps],
+  // El canje solo vale si hay cliente identificado, el programa está activo y la línea sigue en el pedido.
+  const redeemInput: LoyaltyRewardInput | null =
+    loyaltyOn && customer !== null && redeemId !== null && cart.some((i) => i.productId === redeemId)
+      ? { productId: redeemId, capCents: catalog.loyalty.capCents }
+      : null;
+  const { totals, error: discountError, loyaltyError } = useMemo(
+    () => previewOrder(cart, catalog.promotions, catalog.ivaBps, nowMs, discount, capBps, redeemInput),
+    // redeemInput se recrea en cada render: se listan sus campos estables.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cart, catalog.promotions, catalog.ivaBps, nowMs, discount, capBps, redeemInput?.productId, redeemInput?.capCents],
   );
-  /** Misma validación que el servidor sobre el pedido actual (base promocionada y tope). */
+  /** Misma validación que el servidor sobre el pedido actual (base tras promociones y premio, y tope). */
   function validateDiscount(d: ManualDiscountInput): string | null {
-    const plain = previewTotals(cart, catalog.promotions, catalog.ivaBps, nowMs);
+    const plain = previewTotals(cart, catalog.promotions, catalog.ivaBps, nowMs, null, redeemInput);
     if (!plain) return "Agregue productos al pedido antes de aplicar un descuento.";
-    const promoted = plain.subtotalCents - plain.promoDiscountCents;
+    const promoted = plain.subtotalCents - plain.promoDiscountCents - plain.loyaltyDiscountCents;
     try {
       resolveManualDiscount(d, promoted);
       if (capBps !== null) assertWithinCashierCap(d, promoted, capBps);
@@ -130,6 +161,22 @@ export function PosView({ catalog, role }: { catalog: PosCatalog; role: Role }) 
     () => (totals ? promotionNames(totals, catalog.promotions) : new Map<string, string>()),
     [totals, catalog.promotions],
   );
+  // Premio realmente aplicado (si el cálculo lo descartó, no hay chip).
+  const appliedReward =
+    redeemInput && totals && totals.loyaltyDiscountCents > 0
+      ? { name: totals.lines.find((l) => l.productId === redeemInput.productId)?.name ?? "Helado", cents: totals.loyaltyDiscountCents }
+      : null;
+  const redeemOptions = useMemo(
+    () => loyaltyOptions(cart, (id) => kindById.get(id), catalog.promotions, catalog.ivaBps, nowMs, catalog.loyalty.capCents),
+    [cart, kindById, catalog.promotions, catalog.ivaBps, nowMs, catalog.loyalty.capCents],
+  );
+  const loyaltyKey = customer ? `${customer.id}:${loyaltyTick}` : null;
+  const loyaltyState: LoyaltyCardState =
+    loyaltyFetched && loyaltyFetched.key === loyaltyKey
+      ? loyaltyFetched.result.ok
+        ? { kind: "ok", status: loyaltyFetched.result.status }
+        : { kind: "error", message: loyaltyFetched.result.message }
+      : { kind: "loading" };
   const qtyInCart = useMemo(() => new Map(cart.map((i) => [i.productId, i.qty])), [cart]);
   const count = cartCount(cart);
 
@@ -170,17 +217,25 @@ export function PosView({ catalog, role }: { catalog: PosCatalog; role: Role }) 
     return null;
   }
 
+  /** Cambiar de cliente reinicia el canje y vuelve a consultar sus puntos. */
+  function selectCustomer(c: CustomerView | null) {
+    setCustomer(c);
+    setRedeemId(null);
+    setLoyaltyTick((k) => k + 1);
+  }
+
   function startNewOrder() {
     setCart([]);
     setCustomer(null);
     setDiscount(null);
+    setRedeemId(null);
     setNotice(null);
     payKeyRef.current = null;
   }
 
   /** Reutiliza la clave mientras el carrito/cliente no cambien (reintentos); si cambian, genera otra. */
   function openPayment() {
-    const sig = checkoutSignature(cart, customer?.id ?? null, discount);
+    const sig = checkoutSignature(cart, customer?.id ?? null, discount, redeemInput?.productId ?? null);
     if (payKeyRef.current?.sig !== sig) payKeyRef.current = { sig, key: crypto.randomUUID() };
     setPayKey(payKeyRef.current.key);
     setSheetOpen(false);
@@ -201,6 +256,27 @@ export function PosView({ catalog, role }: { catalog: PosCatalog; role: Role }) 
       validateDiscount={validateDiscount}
       onApplyDiscount={setDiscount}
       onRemoveDiscount={() => setDiscount(null)}
+      loyaltySlot={
+        loyaltyOn ? (
+          <div className="flex flex-col gap-2">
+            <LoyaltyCard
+              customer={customer}
+              state={loyaltyState}
+              every={catalog.loyalty.every}
+              applied={appliedReward}
+              canRedeem={redeemOptions.some((o) => o.rewardCents > 0)}
+              onRedeem={() => setRedeemOpen(true)}
+              onRemove={() => setRedeemId(null)}
+              onIdentify={() => setCustomerOpen(true)}
+            />
+            {loyaltyError && (
+              <p role="alert" className="text-sm font-semibold text-error">
+                {loyaltyError}
+              </p>
+            )}
+          </div>
+        ) : null
+      }
       onChangeCustomer={() => setCustomerOpen(true)}
       onDelta={(id, d) => setCart((c) => changeQty(c, id, d))}
       onRemove={(id) => setCart((c) => removeItem(c, id))}
@@ -358,7 +434,18 @@ export function PosView({ catalog, role }: { catalog: PosCatalog; role: Role }) 
 
       <BuilderDialog key={builderKey} open={builderOpen} onClose={() => setBuilderOpen(false)} catalog={builder} cart={cart} onAdd={addBuild} />
 
-      <CustomerDialog open={customerOpen} onClose={() => setCustomerOpen(false)} onSelect={setCustomer} />
+      <CustomerDialog open={customerOpen} onClose={() => setCustomerOpen(false)} onSelect={selectCustomer} />
+
+      <LoyaltyRedeemDialog
+        open={redeemOpen}
+        onClose={() => setRedeemOpen(false)}
+        options={redeemOptions}
+        capCents={catalog.loyalty.capCents}
+        onSelect={(id) => {
+          setRedeemId(id);
+          setRedeemOpen(false);
+        }}
+      />
 
       <PaymentDialog
         open={payOpen}
@@ -366,6 +453,7 @@ export function PosView({ catalog, role }: { catalog: PosCatalog; role: Role }) 
         cart={cart}
         totals={totals}
         discount={discount}
+        loyaltyProductId={redeemInput?.productId ?? null}
         customer={customer}
         idempotencyKey={payKey}
         rejectLast4={catalog.rejectLast4}
@@ -374,6 +462,11 @@ export function PosView({ catalog, role }: { catalog: PosCatalog; role: Role }) 
           setAnnounce("Venta registrada");
         }}
         onStale={() => router.refresh()}
+        onPrizeRejected={() => {
+          // El servidor no dio el premio (p. ej. otra caja lo canjeó): se quita y se vuelve a consultar.
+          setRedeemId(null);
+          setLoyaltyTick((k) => k + 1);
+        }}
       />
 
       <Dialog
@@ -390,6 +483,7 @@ export function PosView({ catalog, role }: { catalog: PosCatalog; role: Role }) 
             onClick={() => {
               setCart([]);
               setDiscount(null);
+              setRedeemId(null);
               payKeyRef.current = null;
               setClearOpen(false);
               setSheetOpen(false);

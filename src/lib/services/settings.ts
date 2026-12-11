@@ -4,12 +4,22 @@
  * solo afecta a ventas nuevas porque `sales.iva_bps` guarda el snapshot de cada venta.
  * `reorder_cover_days` (días de cobertura que busca la sugerencia de reposición) es un entero de 1 a 60.
  * `discount_max_bps` (tope de descuento manual del cajero) sigue el mismo formato: % en el formulario, bps guardados.
+ * Fidelidad: `loyalty_enabled` ("1"/"0"), `loyalty_every` (entero 2 a 50) y `loyalty_reward_cap_cents` (en dólares con
+ * hasta 2 decimales en el formulario, centavos guardados; como `iva_bps` con el %).
  */
 import { eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/lib/db/client";
 import { settings, users } from "@/lib/db/schema";
 import { DomainError } from "@/lib/domain/errors";
+import {
+  LOYALTY_CAP_MAX_CENTS,
+  LOYALTY_DEFAULT_CAP_CENTS,
+  LOYALTY_DEFAULT_EVERY,
+  LOYALTY_EVERY_MAX,
+  LOYALTY_EVERY_MIN,
+  parseLoyaltyConfig,
+} from "@/lib/domain/loyalty";
 
 export const SETTING_KEYS = [
   "business_name",
@@ -25,6 +35,9 @@ export const SETTING_KEYS = [
   "iva_bps",
   "discount_max_bps",
   "reorder_cover_days",
+  "loyalty_enabled",
+  "loyalty_every",
+  "loyalty_reward_cap_cents",
   "invoice_establishment",
   "invoice_point",
   "card_reject_last4",
@@ -48,6 +61,9 @@ export const SETTINGS_DEFAULTS: SettingsForm = {
   iva_bps: "15",
   discount_max_bps: "10",
   reorder_cover_days: "7",
+  loyalty_enabled: "1",
+  loyalty_every: String(LOYALTY_DEFAULT_EVERY),
+  loyalty_reward_cap_cents: centsToDollars(LOYALTY_DEFAULT_CAP_CENTS),
   invoice_establishment: "001",
   invoice_point: "001",
   card_reject_last4: "0000",
@@ -74,6 +90,11 @@ export class SettingsValidationError extends DomainError {
 
 type Deps = { db: Db; now?: () => number };
 
+/** centavos → dólares con 2 decimales y coma: 450 → "4,50". */
+function centsToDollars(cents: number): string {
+  return `${Math.floor(cents / 100)},${String(cents % 100).padStart(2, "0")}`;
+}
+
 /** bps (entero) → texto en % sin ceros sobrantes: 1500 → "15", 1250 → "12,5". */
 function bpsToPercent(bps: number): string {
   const whole = Math.floor(bps / 100);
@@ -96,6 +117,12 @@ export async function getSettingsForm(deps: Deps): Promise<SettingsForm> {
       if (Number.isSafeInteger(n) && n >= 0 && n <= 10000) out.discount_max_bps = bpsToPercent(n);
     } else if (key === "reorder_cover_days") {
       out.reorder_cover_days = String(parseReorderCoverDays(v));
+    } else if (key === "loyalty_enabled" || key === "loyalty_every" || key === "loyalty_reward_cap_cents") {
+      // Valores ausentes o corruptos caen al defecto (igual que al vender en modo no estricto).
+      const cfg = parseLoyaltyConfig(new Map([[key, v]]));
+      if (key === "loyalty_enabled") out.loyalty_enabled = cfg.enabled ? "1" : "0";
+      else if (key === "loyalty_every") out.loyalty_every = String(cfg.every);
+      else out.loyalty_reward_cap_cents = centsToDollars(cfg.capCents);
     } else {
       out[key] = v;
     }
@@ -186,6 +213,29 @@ function schemaFor(key: SettingKey, currentYear: number): z.ZodType<string> {
         .regex(/^\d{1,2}$/, "Ingresa un número entero de días (1 a 60).")
         .refine((v) => Number(v) >= REORDER_COVER_DAYS_MIN && Number(v) <= REORDER_COVER_DAYS_MAX, "Los días de cobertura deben estar entre 1 y 60.")
         .transform((v) => String(Number(v)));
+    case "loyalty_enabled":
+      return z.enum(["1", "0"], { error: "Elige si el programa está activado o desactivado." });
+    case "loyalty_every":
+      return z
+        .string()
+        .trim()
+        .regex(/^\d{1,2}$/, `Ingresa un número entero de compras (${LOYALTY_EVERY_MIN} a ${LOYALTY_EVERY_MAX}).`)
+        .refine(
+          (v) => Number(v) >= LOYALTY_EVERY_MIN && Number(v) <= LOYALTY_EVERY_MAX,
+          `Las compras por premio deben estar entre ${LOYALTY_EVERY_MIN} y ${LOYALTY_EVERY_MAX}.`,
+        )
+        .transform((v) => String(Number(v)));
+    case "loyalty_reward_cap_cents":
+      return z
+        .string()
+        .trim()
+        .regex(/^\d{1,4}([.,]\d{1,2})?$/, "Ingresa un monto en dólares con hasta 2 decimales (ej. 4,50).")
+        .transform((v) => {
+          const [w, f = ""] = v.replace(",", ".").split(".");
+          return Number(w) * 100 + Number(f.padEnd(2, "0"));
+        })
+        .refine((c) => c <= LOYALTY_CAP_MAX_CENTS, "El tope debe estar entre $0,00 y $9.999,99.")
+        .transform(String);
     case "card_reject_last4":
       return z
         .string()

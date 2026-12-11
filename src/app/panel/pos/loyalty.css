@@ -1,0 +1,18 @@
+/*
+ * Programa de puntos del POS: la barra de progreso se llena con transform (scaleX, no ancho) y el premio
+ * disponible "salta" una vez. Solo transform/opacity; con prefers-reduced-motion queda en su estado final.
+ * El estado final es el transform inline del elemento: la animación solo parte de scaleX(0).
+ */
+@keyframes loy-fill {
+  from { transform: scaleX(0); }
+}
+.loy-fill {
+  transform-origin: left center;
+  animation: loy-fill var(--dur-4) var(--e-out) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loy-fill {
+    animation: none !important;
+  }
+}

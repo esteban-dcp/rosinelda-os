@@ -4,6 +4,7 @@ import type { Db } from "@/lib/db/client";
 import {
   customers,
   invoices,
+  loyaltyRedemptions,
   paymentAttempts,
   saleItems,
   sales,
@@ -111,6 +112,11 @@ export async function getInvoiceDetail(deps: Deps, id: string) {
     .from(saleItems)
     .where(eq(saleItems.saleId, sale.id))
     .orderBy(saleItems.createdAt, saleItems.name);
+  // Premio de fidelidad (helado gratis) de esta venta, si lo hubo; su valor ya está dentro del descuento total.
+  const [redemption] = await db
+    .select({ productId: loyaltyRedemptions.productId, discountCents: loyaltyRedemptions.discountCents })
+    .from(loyaltyRedemptions)
+    .where(eq(loyaltyRedemptions.saleId, sale.id));
   const payments = await db
     .select()
     .from(paymentAttempts)
@@ -127,8 +133,10 @@ export async function getInvoiceDetail(deps: Deps, id: string) {
     totals: {
       subtotalCents: sale.subtotalCents,
       discountCents: sale.discountCents,
-      /** Parte de promociones y parte manual del descuento total (discountCents = ambas). */
-      promoDiscountCents: sale.discountCents - sale.manualDiscountCents,
+      /** Partes del descuento total: promociones + premio de fidelidad + manual (discountCents = suma). */
+      promoDiscountCents: sale.discountCents - sale.manualDiscountCents - (redemption?.discountCents ?? 0),
+      loyaltyDiscountCents: redemption?.discountCents ?? 0,
+      loyaltyProductId: redemption?.productId ?? null,
       manualDiscountCents: sale.manualDiscountCents,
       manualDiscountBps: sale.manualDiscountBps,
       manualDiscountReason: sale.manualDiscountReason,

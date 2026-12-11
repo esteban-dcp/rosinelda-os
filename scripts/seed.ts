@@ -8,6 +8,7 @@ import {
   counters,
   customers,
   invoices,
+  loyaltyRedemptions,
   paymentAttempts,
   products,
   promotions,
@@ -175,6 +176,10 @@ const SETTINGS: Record<string, string> = {
   iva_bps: "1500",
   discount_max_bps: "1000",
   reorder_cover_days: "7", // días de cobertura de la sugerencia de reposición
+  // Programa de puntos: cada N compras de un cliente identificado, un helado gratis (tope del premio en centavos).
+  loyalty_enabled: "1",
+  loyalty_every: "10",
+  loyalty_reward_cap_cents: "450",
   business_name: "Rosinelda Heladería · Frutería · Cafetería",
   // Datos ficticios del emisor para los comprobantes de demostración (no públicos).
   business_ruc: "1790000000001",
@@ -197,6 +202,7 @@ async function reset() {
   await db.delete(invoices);
   await db.delete(stockMovements);
   await db.delete(saleItems);
+  await db.delete(loyaltyRedemptions);
   await db.delete(sales);
   await db.delete(recipeItems);
   await db.delete(promotions);

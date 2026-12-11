@@ -9,9 +9,12 @@
  *     'percent': value = porcentaje (10 = 10 %), descuento = percentOf(subtotal de línea, value).
  *     'fixed'  : value = centavos de descuento POR UNIDAD; descuento = value * qty.
  *   El descuento de una línea nunca supera su subtotal.
- * - Descuento manual del pedido (opcional, ver discount.ts): se aplica DESPUÉS de las promociones,
- *   sobre (subtotal - promociones), y se prorratea entre líneas por mayor resto. `discountCents`
- *   (por línea y de la venta) = promociones + descuento manual, de modo que
+ * - Premio de fidelidad (opcional, ver loyalty.ts): una unidad de UNA línea del pedido, valorada en
+ *   min(neto unitario tras promoción, tope). Es un descuento de línea que va DESPUÉS de las promociones
+ *   y ANTES del descuento manual.
+ * - Descuento manual del pedido (opcional, ver discount.ts): se aplica DESPUÉS de las promociones y del
+ *   premio, sobre (subtotal - promociones - premio), y se prorratea entre líneas por mayor resto.
+ *   `discountCents` (por línea y de la venta) = promociones + premio + descuento manual, de modo que
  *   suma(line.discountCents) = discountCents y las invariantes de abajo se mantienen.
  * - IVA: se aplica UNA sola vez sobre la base imponible de toda la venta
  *     base  = subtotal - descuentos (promociones + manual)
@@ -22,6 +25,7 @@
  */
 import { prorateCents, resolveManualDiscount, type ManualDiscountInput } from './discount';
 import { DomainError } from './errors';
+import { loyaltyRewardCents } from './loyalty';
 import { mulBps, percentOf } from './money';
 
 export type CartLine = {
@@ -50,9 +54,11 @@ export type Promotion = {
 
 export type PricedLine = CartLine & {
   lineSubtotalCents: number;
-  /** Descuento total de la línea = promoDiscountCents + manualDiscountCents. */
+  /** Descuento total de la línea = promoDiscountCents + loyaltyDiscountCents + manualDiscountCents. */
   discountCents: number;
   promoDiscountCents: number;
+  /** Premio de fidelidad aplicado a esta línea (0 si no es la línea canjeada). */
+  loyaltyDiscountCents: number;
   /** Parte prorrateada del descuento manual del pedido. */
   manualDiscountCents: number;
   lineTotalCents: number;
@@ -62,9 +68,13 @@ export type PricedLine = CartLine & {
 export type Totals = {
   lines: PricedLine[];
   subtotalCents: number;
-  /** Descuento total = promociones + descuento manual. */
+  /** Descuento total = promociones + premio de fidelidad + descuento manual. */
   discountCents: number;
   promoDiscountCents: number;
+  /** Premio de fidelidad (helado gratis); 0 si no hay canje. */
+  loyaltyDiscountCents: number;
+  /** Producto de la línea canjeada; null si no hay canje. */
+  loyaltyProductId: string | null;
   manualDiscountCents: number;
   /** Puntos básicos pedidos si el descuento manual fue en %; null si fue monto fijo o no hay. */
   manualDiscountBps: number | null;
@@ -124,12 +134,16 @@ function safeSum(a: number, b: number): number {
   return s;
 }
 
+/** Canje de fidelidad pedido: la línea (por producto) y el tope del premio en centavos. */
+export type LoyaltyRewardInput = { productId: string; capCents: number };
+
 export function computeTotals(
   lines: readonly CartLine[],
   promotions: readonly Promotion[],
   ivaBps: number,
   nowMs: number,
   manual?: ManualDiscountInput | null,
+  loyalty?: LoyaltyRewardInput | null,
 ): Totals {
   if (lines.length === 0) {
     throw new DomainError('CARRITO_VACIO', 'El carrito está vacío.');
@@ -170,21 +184,40 @@ export function computeTotals(
     return { ...line, lineSubtotalCents, promoDiscountCents: lineDiscount, promotionId: best?.id ?? null };
   });
 
-  // Descuento manual: sobre el subtotal ya promocionado, prorrateado por el total de cada línea.
-  const promotedCents = subtotalCents - promoDiscountCents;
+  // Premio de fidelidad: una unidad de la línea elegida, tras la promoción y antes del descuento manual.
+  let loyaltyDiscountCents = 0;
+  let loyaltyProductId: string | null = null;
+  const loyaltyShares = promoLines.map(() => 0);
+  if (loyalty) {
+    const idx = promoLines.findIndex((l) => l.productId === loyalty.productId);
+    if (idx < 0) {
+      throw new DomainError('PREMIO_LINEA_INVALIDA', 'La línea elegida para el premio de fidelidad no está en el pedido.');
+    }
+    const l = promoLines[idx];
+    loyaltyDiscountCents = loyaltyRewardCents(l.lineSubtotalCents - l.promoDiscountCents, l.qty, loyalty.capCents);
+    if (loyaltyDiscountCents < 1) {
+      throw new DomainError('PREMIO_SIN_VALOR', 'La línea elegida no tiene valor para regalar (ya es gratis o el tope es $0,00).');
+    }
+    loyaltyShares[idx] = loyaltyDiscountCents;
+    loyaltyProductId = l.productId;
+  }
+
+  // Descuento manual: sobre el subtotal tras promociones y premio, prorrateado por el total de cada línea.
+  const promotedCents = subtotalCents - promoDiscountCents - loyaltyDiscountCents;
   const resolved = manual ? resolveManualDiscount(manual, promotedCents) : null;
   const manualShares = resolved
-    ? prorateCents(resolved.cents, promoLines.map((l) => l.lineSubtotalCents - l.promoDiscountCents))
+    ? prorateCents(resolved.cents, promoLines.map((l, i) => l.lineSubtotalCents - l.promoDiscountCents - loyaltyShares[i]))
     : promoLines.map(() => 0);
   const priced: PricedLine[] = promoLines.map((l, i) => ({
     ...l,
+    loyaltyDiscountCents: loyaltyShares[i],
     manualDiscountCents: manualShares[i],
-    discountCents: l.promoDiscountCents + manualShares[i],
-    lineTotalCents: l.lineSubtotalCents - l.promoDiscountCents - manualShares[i],
+    discountCents: l.promoDiscountCents + loyaltyShares[i] + manualShares[i],
+    lineTotalCents: l.lineSubtotalCents - l.promoDiscountCents - loyaltyShares[i] - manualShares[i],
   }));
 
   const manualDiscountCents = resolved?.cents ?? 0;
-  const discountCents = promoDiscountCents + manualDiscountCents;
+  const discountCents = promoDiscountCents + loyaltyDiscountCents + manualDiscountCents;
   const baseCents = subtotalCents - discountCents;
   const taxCents = mulBps(baseCents, ivaBps);
   return {
@@ -192,6 +225,8 @@ export function computeTotals(
     subtotalCents,
     discountCents,
     promoDiscountCents,
+    loyaltyDiscountCents,
+    loyaltyProductId,
     manualDiscountCents,
     manualDiscountBps: resolved?.bps ?? null,
     manualDiscountReason: resolved?.reason ?? null,

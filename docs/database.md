@@ -20,6 +20,9 @@ erDiagram
   users ||--o{ invoices : "anula (voided_by)"
   customers ||--o{ sales : "compra"
   customers ||--o{ invoices : "factura a"
+  customers ||--o{ loyalty_redemptions : "canjea"
+  sales ||--o| loyalty_redemptions : "venta del canje"
+  products ||--o{ loyalty_redemptions : "helado regalado"
   categories ||--o{ products : "agrupa"
   categories ||--o{ promotions : "aplica a"
   products ||--o{ promotions : "aplica a"
@@ -165,6 +168,14 @@ erDiagram
     text voided_by FK
     int created_at
   }
+  loyalty_redemptions {
+    text id PK
+    text customer_id FK
+    text sale_id FK, UK
+    text product_id FK
+    int discount_cents "CHECK >= 0"
+    int created_at
+  }
   counters {
     text name PK
     int value
@@ -180,7 +191,7 @@ erDiagram
 | Columna | Significado |
 |---|---|
 | `subtotal_cents` | Suma de líneas sin descuentos (precios sin IVA). |
-| `discount_cents` | Descuento TOTAL = promociones + descuento manual. Igual a la suma de `sale_items.discount_cents`. |
+| `discount_cents` | Descuento TOTAL = promociones + premio de fidelidad + descuento manual. Igual a la suma de `sale_items.discount_cents`. |
 | `manual_discount_cents` | Parte manual del descuento (0 = sin descuento manual). `CHECK >= 0`. El resto (`discount_cents - manual_discount_cents`) son promociones. |
 | `manual_discount_bps` | Puntos básicos pedidos (1000 = 10 %); `NULL` si fue monto fijo o no hay descuento manual. `CHECK` entre 0 y 10000. |
 | `manual_discount_reason` | Motivo obligatorio (3 a 120 caracteres); `NULL` sin descuento manual. |
@@ -197,6 +208,25 @@ Invariantes: `subtotal_cents - discount_cents = base`, `base + tax_cents = total
 | `fulfillment_updated_at` | Epoch ms del último cambio de estado; `NULL` si nunca cambió. |
 
 Índice `sales_fulfillment_idx (fulfillment_status, created_at)` para el tablero. Las columnas se añadieron en la migración `0003` con `ALTER TABLE ... ADD COLUMN` (aditiva): las ventas anteriores quedan `entregada` y no aparecen como pendientes. El estado solo avanza un paso (`advanceFulfillment`); las ventas anuladas no se muestran en cocina y conservan su estado. Ver ADR-003 en [decisiones.md](decisiones.md).
+
+### `loyalty_redemptions` (programa de puntos)
+
+Un canje de "cada N compras, un helado gratis" (migración `0004`, solo `CREATE TABLE/INDEX`). El **contador no se guarda**: se deriva por consulta, así nunca puede desincronizarse.
+
+| Columna | Significado |
+|---|---|
+| `id` | UUID. |
+| `customer_id` | FK a `customers`; solo clientes identificados (nunca "Consumidor final"). Índice `loyalty_redemptions_customer_idx`. |
+| `sale_id` | FK a `sales`, `UNIQUE`: una venta canjea como máximo un premio. |
+| `product_id` | FK a `products`: el producto de la línea cuya unidad se regaló (categoría `copa`, `cono` o `sabor`). |
+| `discount_cents` | Valor del premio = `min(neto unitario tras promoción, tope)`. `CHECK >= 0`. Ya está incluido en `sale_items.discount_cents` de esa línea y en `sales.discount_cents`. |
+| `created_at` | Epoch ms. |
+
+Derivados (por cliente): `compras` = ventas `completada`; `ganados` = `floor(compras / loyalty_every)`; `canjes activos` = canjes cuya venta sigue `completada`; `disponibles` = `max(0, ganados - activos)`. Las ventas anuladas no cuentan como compra y **liberan** su canje.
+
+Invariantes (regla `loyalty-redemptions` de `pnpm db:verify`): (a) todo canje apunta a una venta existente del mismo cliente; (b) `discount_cents` <= tope vigente y <= el descuento de su línea; (c) un cliente no tiene más canjes activos que premios posibles (cota con todas sus ventas, incluidas las anuladas, que admite el caso documentado sin clawback). (b) y (c) comparan con `loyalty_reward_cap_cents` / `loyalty_every` **vigentes**: si se cambian después de canjear, pueden avisar sin que haya corrupción. Además, `sale_items.discount_cents` sigue sumando `sales.discount_cents` y la base + IVA = total, con o sin premio.
+
+Ajustes: `loyalty_enabled` (`1`/`0`, por defecto `1`), `loyalty_every` (2 a 50, por defecto 10) y `loyalty_reward_cap_cents` (centavos, por defecto 450; en el formulario se edita en dólares). Ver ADR-004 en [decisiones.md](decisiones.md).
 
 `counters` y `settings` no tienen relaciones: son tablas de clave-valor (el secuencial de factura y la configuración del negocio, incluida la tasa de IVA y `discount_max_bps`, el tope de descuento manual del cajero).
 
@@ -217,6 +247,8 @@ Invariantes: `subtotal_cents - discount_cents = base`, `base + tax_cents = total
 **Idempotencia del cobro (`sales.idempotency_key`).** El POS genera un UUID por intento de cobro y `createSale` lo guarda en `sales.idempotency_key`, con índice `UNIQUE` (los `NULL` de ventas sin clave no chocan). Un reintento con la misma clave (p. ej. tras perder la respuesta por la red) devuelve la venta y la factura originales sin escribir, descontar stock ni avanzar el secuencial; la misma clave con otro cajero, cliente, carrito o método es un error. Un pago rechazado o un faltante de stock no crean venta, así que no consumen la clave.
 
 **Descuento manual del pedido.** Se aplica después de las promociones por línea, sobre el subtotal ya promocionado, y se reparte entre las líneas por mayor resto: `sale_items.discount_cents` incluye la parte prorrateada y la suma de todas las líneas coincide con `sales.discount_cents`, de modo que `discount_cents`, la base y el IVA cuadran al centavo y el tablero (`consistent`) no cambia. `manual_discount_*` conserva el detalle (monto, % pedido, motivo, quién). Anular la factura repone stock igual y la venta anulada conserva el descuento. Ver ADR en [decisiones.md](decisiones.md).
+
+**Premio de fidelidad.** Es un descuento de línea (una unidad de una línea) que va después de las promociones y antes del descuento manual; el IVA se calcula una sola vez sobre la base final. El canje se reserva dentro de la transacción de la venta con un `INSERT ... SELECT ... WHERE disponibles >= 1` y se comprueba `rowsAffected`: si es 0 se aborta todo (`PREMIO_NO_DISPONIBLE`).
 
 **Verificación de integridad (`pnpm db:verify`).** Comprueba, solo con `SELECT`, lo que el modelo promete: `stock_qty` = suma de `stock_movements` y nunca negativo; en ventas completadas, `total = subtotal - descuento + IVA`, suma de ítems = base y descuentos de ítems = descuento de la venta; facturas con número único, secuencia 1..N sin huecos y `counters('invoice')` al día; ventas anuladas con reposición opuesta al consumo; exactamente un pago aprobado por venta con total pagado >= total; y ninguna venta sin factura ni factura sin venta.
 

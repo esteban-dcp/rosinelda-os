@@ -5,6 +5,7 @@
 import { and, asc, desc, eq, gte, isNull, lte, ne, or } from "drizzle-orm";
 import type { Db } from "@/lib/db/client";
 import { categories, products, promotions, settings } from "@/lib/db/schema";
+import { parseLoyaltyConfig } from "@/lib/domain/loyalty";
 import { getIceCreamOfTheDay } from "./dashboard";
 
 /** Solo claves públicas de `settings`: nunca se exponen las internas (IVA, tarjeta, facturación). */
@@ -27,6 +28,9 @@ export interface PublicSettings {
   facebook: string;
   hours: string;
   since: string;
+  /** Programa de puntos "cada N compras, un helado gratis": solo activado y N (nada del tope ni del contador). */
+  loyaltyEnabled: boolean;
+  loyaltyEvery: number;
 }
 
 export interface PublicProduct {
@@ -61,6 +65,7 @@ export async function querySettings(db: Db): Promise<PublicSettings> {
   const rows = await db.select().from(settings);
   const map = new Map(rows.map((r) => [r.key, r.value]));
   const get = (k: PublicKey) => (map.get(k) ?? "").trim();
+  const loyalty = parseLoyaltyConfig(map);
   return {
     businessName: get("business_name") || "La Rosinelda",
     address: get("address"),
@@ -70,6 +75,8 @@ export async function querySettings(db: Db): Promise<PublicSettings> {
     facebook: get("facebook"),
     hours: get("hours"),
     since: get("since") || "1988",
+    loyaltyEnabled: loyalty.enabled,
+    loyaltyEvery: loyalty.every,
   };
 }
 

@@ -47,6 +47,8 @@ describe("getInvoiceDetail", () => {
       subtotalCents: 400,
       discountCents: 0,
       promoDiscountCents: 0,
+      loyaltyDiscountCents: 0,
+      loyaltyProductId: null,
       manualDiscountCents: 0,
       manualDiscountBps: null,
       manualDiscountReason: null,

@@ -736,3 +736,32 @@ test.skip("m) cocina: el pedido cobrado entra 'en preparación' y avanza a listo
   await page.locator(`li[data-status="lista"]`).filter({ hasText: `#${sale.seq}` }).getByRole("button", { name: /^Marcar entregado/ }).click();
   await expect(page.locator(`li[data-status="entregada"]`).filter({ hasText: `#${sale.seq}` })).toBeVisible();
 });
+
+// ───────────── (n) programa de puntos ─────────────
+
+// Activar tras migrar Turso (migración 0004), sembrar los ajustes de fidelidad (ensure-settings) y desplegar.
+// Necesita un cliente identificado con 10 compras completadas (si no, crear 10 ventas antes) y es destructivo
+// como el resto de la secuencia: cada venta crea datos reales.
+test.skip("n) fidelidad: con 10 compras el cliente canjea un helado gratis y el cobro lo muestra", async () => {
+  const page = cajero.page;
+  await page.goto("/panel/pos");
+  await aside(page).getByRole("button", { name: /^Cliente/ }).click();
+  const clientDialog = page.getByRole("dialog", { name: "Cliente" });
+  await clientDialog.getByLabel(/Cédula/).fill("1000000001");
+  await clientDialog.getByRole("button", { name: "Buscar", exact: true }).click();
+  await clientDialog.getByRole("button", { name: "Usar", exact: true }).click();
+  await expect(aside(page).getByText("10 de 10 compras")).toBeVisible();
+
+  await page.getByRole("button", { name: /^Mora/ }).first().click(); // sabor: línea elegible
+  await aside(page).getByRole("button", { name: "Canjear helado gratis" }).click();
+  await page.getByRole("dialog", { name: "Canjear helado gratis" }).getByRole("button", { name: /Mora/ }).click();
+  await expect(aside(page).getByText(/Premio de fidelidad/).first()).toBeVisible();
+
+  await aside(page).getByRole("button", { name: /^Cobrar \$/ }).click();
+  await expect(dialog(page).getByText("Premio de fidelidad (helado gratis)")).toBeVisible();
+  await selectMethod(page, "Efectivo");
+  await dialog(page).getByRole("button", { name: "Exacto" }).click();
+  await submitPayment(page).click();
+  await expect(dialog(page).getByText("¡Venta registrada!")).toBeVisible();
+  await expect(dialog(page).getByText(/Suma 1 compra: ahora/)).toBeVisible();
+});

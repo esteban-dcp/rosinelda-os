@@ -304,6 +304,35 @@ export const invoices = sqliteTable("invoices", {
   createdAt: createdAt(),
 });
 
+// ───────────── Fidelidad ─────────────
+// Canje del premio "cada N compras, un helado gratis". El contador de compras NO se guarda: se deriva
+// de `sales` (completadas del cliente). Un canje está activo mientras su venta siga completada.
+export const loyaltyRedemptions = sqliteTable(
+  "loyalty_redemptions",
+  {
+    id: id(),
+    customerId: text("customer_id")
+      .notNull()
+      .references(() => customers.id),
+    // Una venta canjea como máximo un premio.
+    saleId: text("sale_id")
+      .notNull()
+      .unique()
+      .references(() => sales.id),
+    // Producto de la línea cuya unidad se regaló.
+    productId: text("product_id")
+      .notNull()
+      .references(() => products.id),
+    // Valor del premio = min(neto unitario tras promoción, tope). Incluido en sale_items/sales.discount_cents.
+    discountCents: integer("discount_cents").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("loyalty_redemptions_discount_nonneg", sql`${t.discountCents} >= 0`),
+    index("loyalty_redemptions_customer_idx").on(t.customerId),
+  ],
+);
+
 // ───────────── Sistema ─────────────
 export const counters = sqliteTable("counters", {
   name: text("name").primaryKey(),

@@ -190,3 +190,59 @@ describe("updateSettings", () => {
     expect(byBps[1000]).toBe(110);
   });
 });
+
+describe("fidelidad (loyalty_enabled, loyalty_every, loyalty_reward_cap_cents)", () => {
+  const stored = async (key: string) => (await db.select().from(settings).where(eq(settings.key, key)))[0]?.value;
+
+  it("defaults del formulario: activado, 10 compras, tope 4,50", async () => {
+    expect(await getSettingsForm(deps())).toMatchObject({ loyalty_enabled: "1", loyalty_every: "10", loyalty_reward_cap_cents: "4,50" });
+  });
+
+  it("guarda el tope en centavos (el formulario lo edita en dólares) y lo devuelve en dólares", async () => {
+    const f = await save({ loyalty_reward_cap_cents: "3,25", loyalty_every: "8", loyalty_enabled: "0" });
+    expect(f).toMatchObject({ loyalty_reward_cap_cents: "3,25", loyalty_every: "8", loyalty_enabled: "0" });
+    expect(await stored("loyalty_reward_cap_cents")).toBe("325");
+    expect(await stored("loyalty_every")).toBe("8");
+    expect(await stored("loyalty_enabled")).toBe("0");
+    expect((await save({ loyalty_reward_cap_cents: "4.5" })).loyalty_reward_cap_cents).toBe("4,50");
+    expect(await stored("loyalty_reward_cap_cents")).toBe("450");
+    expect((await save({ loyalty_reward_cap_cents: "0" })).loyalty_reward_cap_cents).toBe("0,00");
+    expect(await stored("loyalty_reward_cap_cents")).toBe("0");
+    expect(await stored("loyalty_enabled")).toBe("0");
+    await save({ loyalty_enabled: "1" });
+    expect(await stored("loyalty_enabled")).toBe("1");
+  });
+
+  it("loyalty_every: entero de 2 a 50", async () => {
+    for (const ok of ["2", "10", "50", " 7 ", "07"]) await save({ loyalty_every: ok });
+    expect(await stored("loyalty_every")).toBe("7");
+    for (const bad of ["1", "0", "51", "100", "abc", "10.5", "-3", ""]) {
+      expect(Object.keys(await fieldErrors({ loyalty_every: bad }))).toEqual(["loyalty_every"]);
+    }
+  });
+
+  it("loyalty_reward_cap_cents: dólares >= 0 con hasta 2 decimales", async () => {
+    for (const bad of ["-1", "4,555", "abc", "", "10000", "1,2,3"]) {
+      expect(Object.keys(await fieldErrors({ loyalty_reward_cap_cents: bad }))).toEqual(["loyalty_reward_cap_cents"]);
+    }
+    await save({ loyalty_reward_cap_cents: "9999,99" });
+    expect(await stored("loyalty_reward_cap_cents")).toBe("999999");
+  });
+
+  it("loyalty_enabled solo admite 1 o 0", async () => {
+    for (const bad of ["si", "true", "2", ""]) {
+      expect(Object.keys(await fieldErrors({ loyalty_enabled: bad }))).toEqual(["loyalty_enabled"]);
+    }
+  });
+
+  it("un campo inválido no guarda nada del parche (todo o nada)", async () => {
+    const errs = await fieldErrors({ loyalty_every: "20", loyalty_reward_cap_cents: "-3", business_name: "Otra" });
+    expect(Object.keys(errs)).toEqual(["loyalty_reward_cap_cents"]);
+    expect(await stored("loyalty_every")).toBeUndefined();
+  });
+
+  it("valores corruptos guardados caen al defecto al mostrar", async () => {
+    await db.insert(settings).values([{ key: "loyalty_every", value: "x" }, { key: "loyalty_reward_cap_cents", value: "-4" }, { key: "loyalty_enabled", value: "quizá" }]);
+    expect(await getSettingsForm(deps())).toMatchObject({ loyalty_enabled: "1", loyalty_every: "10", loyalty_reward_cap_cents: "4,50" });
+  });
+});

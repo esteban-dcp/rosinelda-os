@@ -8,6 +8,7 @@ import type { Db } from "@/lib/db/client";
 import { categories, products, promotions, recipeItems, settings, supplies } from "@/lib/db/schema";
 import { DomainError } from "@/lib/domain/errors";
 import { DEFAULT_DISCOUNT_MAX_BPS } from "@/lib/domain/discount";
+import { parseLoyaltyConfig, type LoyaltyConfig } from "@/lib/domain/loyalty";
 import { DEFAULT_REJECT_LAST4 } from "@/lib/domain/payments";
 import type { Promotion } from "@/lib/domain/totals";
 
@@ -41,6 +42,8 @@ export type PosCatalog = {
   discountMaxBps: number;
   /** Últimos 4 dígitos de tarjeta que la regla de prueba rechaza. */
   rejectLast4: string[];
+  /** Programa de puntos: activado, compras por premio y tope del premio (la vista previa; el servidor decide). */
+  loyalty: LoyaltyConfig;
 };
 
 /** min sobre la receta de floor(stock / qty); sin receta = null (ilimitado). */
@@ -68,7 +71,7 @@ export async function getPosCatalog(deps: Deps): Promise<PosCatalog> {
     db
       .select()
       .from(settings)
-      .where(inArray(settings.key, ["iva_bps", "card_reject_last4", "discount_max_bps"])),
+      .where(inArray(settings.key, ["iva_bps", "card_reject_last4", "discount_max_bps", "loyalty_enabled", "loyalty_every", "loyalty_reward_cap_cents"])),
   ]);
 
   const cfg = new Map(cfgRows.map((r) => [r.key, r.value]));
@@ -131,5 +134,6 @@ export async function getPosCatalog(deps: Deps): Promise<PosCatalog> {
     ivaBps,
     discountMaxBps,
     rejectLast4,
+    loyalty: parseLoyaltyConfig(cfg),
   };
 }

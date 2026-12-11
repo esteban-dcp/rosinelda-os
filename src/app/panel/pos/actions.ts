@@ -4,8 +4,8 @@ import { revalidatePath } from "next/cache";
 import type { Role } from "@/lib/auth/permissions";
 import { assertPermission, ForbiddenError, UnauthorizedError } from "@/lib/auth/guards";
 import { db } from "@/lib/db/client";
-import { runCheckout, runLookupCustomer, runSaveCustomer } from "./checkout-core";
-import type { CheckoutResult, CustomerResult } from "./types";
+import { runCheckout, runLoyaltyStatus, runLookupCustomer, runSaveCustomer } from "./checkout-core";
+import type { CheckoutResult, CustomerResult, LoyaltyResult } from "./types";
 
 function hasManualDiscount(input: unknown): boolean {
   return typeof input === "object" && input !== null && (input as { manualDiscount?: unknown }).manualDiscount != null;
@@ -55,4 +55,15 @@ export async function saveCustomer(input: unknown): Promise<CustomerResult> {
     throw e;
   }
   return runSaveCustomer({ db }, input);
+}
+
+/** Progreso de fidelidad del cliente elegido (cualquier usuario que pueda vender). */
+export async function loyaltyStatus(customerId: unknown): Promise<LoyaltyResult> {
+  try {
+    await assertPermission("sell");
+  } catch (e) {
+    if (e instanceof UnauthorizedError || e instanceof ForbiddenError) return { ok: false, message: NO_AUTH };
+    throw e;
+  }
+  return runLoyaltyStatus({ db }, customerId);
 }

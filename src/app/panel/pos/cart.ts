@@ -5,7 +5,8 @@
 import { assertWithinCashierCap, MAX_DISCOUNT_BPS, normalizeDiscountReason, type ManualDiscountInput } from "@/lib/domain/discount";
 import { DomainError } from "@/lib/domain/errors";
 import { parseMoneyToCents } from "@/lib/domain/money";
-import { computeTotals, type Promotion, type Totals } from "@/lib/domain/totals";
+import { isLoyaltyEligibleKind, loyaltyRewardCents } from "@/lib/domain/loyalty";
+import { computeTotals, type LoyaltyRewardInput, type Promotion, type Totals } from "@/lib/domain/totals";
 import type { PosProduct } from "@/lib/services/pos-catalog";
 
 /** Mismo tope por línea que el servidor (MAX_QTY_PER_LINE de sales.ts). */
@@ -59,10 +60,16 @@ export function changeQty(cart: Cart, productId: string, delta: number): Cart {
  * Firma del contenido a cobrar (líneas y cliente). Mientras no cambie, el POS reutiliza la misma
  * clave de idempotencia; si cambia, se genera otra (es otro cobro).
  */
-export function checkoutSignature(cart: Cart, customerId: string | null, discount: ManualDiscountInput | null = null): string {
+export function checkoutSignature(
+  cart: Cart,
+  customerId: string | null,
+  discount: ManualDiscountInput | null = null,
+  loyaltyProductId: string | null = null,
+): string {
   const lines = [...cart].map((i) => `${i.productId}:${i.qty}`).sort();
   const d = discount ? `${discount.kind}:${discount.kind === "percent" ? discount.bps : discount.cents}:${discount.reason}` : "-";
-  return `${customerId ?? "-"}|${lines.join(",")}|${d}`;
+  // El canje forma parte de la firma: otro canje = otro cobro = otra clave de idempotencia.
+  return `${customerId ?? "-"}|${lines.join(",")}|${d}|${loyaltyProductId ?? "-"}`;
 }
 
 export function removeItem(cart: Cart, productId: string): Cart {
@@ -99,11 +106,12 @@ export function previewTotals(
   ivaBps: number,
   nowMs: number,
   manual: ManualDiscountInput | null = null,
+  loyalty: LoyaltyRewardInput | null = null,
 ): Totals | null {
   if (cart.length === 0) return null;
   try {
     const lines = cart.map(({ productId, categoryId, name, unitPriceCents, qty }) => ({ productId, categoryId, name, unitPriceCents, qty }));
-    return computeTotals(lines, promotions, ivaBps, nowMs, manual);
+    return computeTotals(lines, promotions, ivaBps, nowMs, manual, loyalty);
   } catch {
     return null;
   }
@@ -121,17 +129,73 @@ export function previewWithDiscount(
   nowMs: number,
   manual: ManualDiscountInput | null,
   capBps: number | null,
+  loyalty: LoyaltyRewardInput | null = null,
 ): { totals: Totals | null; error: string | null } {
-  const plain = previewTotals(cart, promotions, ivaBps, nowMs);
+  const plain = previewTotals(cart, promotions, ivaBps, nowMs, null, loyalty);
   if (!manual || !plain) return { totals: plain, error: null };
   try {
     const lines = cart.map(({ productId, categoryId, name, unitPriceCents, qty }) => ({ productId, categoryId, name, unitPriceCents, qty }));
-    const totals = computeTotals(lines, promotions, ivaBps, nowMs, manual);
-    if (capBps !== null) assertWithinCashierCap(manual, plain.subtotalCents - plain.promoDiscountCents, capBps);
+    const totals = computeTotals(lines, promotions, ivaBps, nowMs, manual, loyalty);
+    // El tope del cajero se mide sobre la base que recibe el descuento manual (tras promociones y premio).
+    if (capBps !== null) assertWithinCashierCap(manual, plain.subtotalCents - plain.promoDiscountCents - plain.loyaltyDiscountCents, capBps);
     return { totals, error: null };
   } catch (e) {
     return { totals: plain, error: e instanceof DomainError ? e.message : "Descuento inválido." };
   }
+}
+
+/**
+ * Vista previa completa del pedido: promociones, premio de fidelidad y descuento manual. Si el premio deja
+ * de ser válido para el pedido actual (p. ej. la línea ya es gratis) se descarta y se informa en `loyaltyError`.
+ */
+export function previewOrder(
+  cart: Cart,
+  promotions: readonly Promotion[],
+  ivaBps: number,
+  nowMs: number,
+  manual: ManualDiscountInput | null,
+  capBps: number | null,
+  loyalty: LoyaltyRewardInput | null,
+): { totals: Totals | null; error: string | null; loyaltyError: string | null } {
+  let effective = loyalty;
+  let loyaltyError: string | null = null;
+  if (loyalty && cart.length > 0 && previewTotals(cart, promotions, ivaBps, nowMs, null, loyalty) === null) {
+    effective = null;
+    loyaltyError = "El premio de fidelidad ya no aplica a este pedido: elija otra línea o quítelo.";
+  }
+  return { ...previewWithDiscount(cart, promotions, ivaBps, nowMs, manual, capBps, effective), loyaltyError };
+}
+
+/** Línea del pedido que puede llevarse el helado gratis, con el valor del premio ya calculado. */
+export type LoyaltyOption = {
+  productId: string;
+  name: string;
+  qty: number;
+  /** Neto de una unidad tras promociones (hacia abajo al centavo). */
+  unitNetCents: number;
+  /** Lo que se descuenta: min(neto unitario, tope). 0 = la línea ya es gratis. */
+  rewardCents: number;
+};
+
+/** Líneas elegibles (copa, cono o sabor) del pedido para canjear; vacío si el pedido no se puede calcular. */
+export function loyaltyOptions(
+  cart: Cart,
+  kindOf: (productId: string) => string | undefined,
+  promotions: readonly Promotion[],
+  ivaBps: number,
+  nowMs: number,
+  capCents: number,
+): LoyaltyOption[] {
+  const plain = previewTotals(cart, promotions, ivaBps, nowMs);
+  if (!plain) return [];
+  const out: LoyaltyOption[] = [];
+  for (const l of plain.lines) {
+    if (!isLoyaltyEligibleKind(kindOf(l.productId))) continue;
+    const net = l.lineSubtotalCents - l.promoDiscountCents;
+    const rewardCents = loyaltyRewardCents(net, l.qty, capCents);
+    out.push({ productId: l.productId, name: l.name, qty: l.qty, unitNetCents: (net - (net % l.qty)) / l.qty, rewardCents });
+  }
+  return out;
 }
 
 /** Porcentaje escrito ('10', '7,5') -> bps (null si es inválido o pasa de 100 %). */

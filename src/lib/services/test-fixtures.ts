@@ -9,6 +9,7 @@ import {
   counters,
   customers,
   invoices,
+  loyaltyRedemptions,
   paymentAttempts,
   products,
   promotions,
@@ -59,6 +60,7 @@ export async function resetFixtures(
   await db.delete(stockMovements);
   await db.delete(invoices);
   await db.delete(saleItems);
+  await db.delete(loyaltyRedemptions);
   await db.delete(sales);
   await db.delete(promotions);
   await db.delete(recipeItems);

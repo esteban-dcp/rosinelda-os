@@ -129,6 +129,24 @@ const RULES: Rule[] = [
       UNION ALL SELECT 'factura n.º ' || i.number || ' sin venta' FROM invoices i
         WHERE NOT EXISTS (SELECT 1 FROM sales s WHERE s.id = i.sale_id)`,
   },
+  {
+    id: "loyalty-redemptions",
+    title: "Canjes de fidelidad: venta del mismo cliente, descuento ≤ tope y ≤ el de su línea, sin más canjes activos que premios ganados",
+    subject: "SELECT count(*) FROM loyalty_redemptions",
+    // Tope y N vigentes (ausente = defecto 450 / 10). Si se cambian tras canjear, (b) y (c) pueden avisar: es informativo.
+    violations: `SELECT 'canje ' || ${id8("r.id")} || ': su venta no existe o es de otro cliente' FROM loyalty_redemptions r
+        WHERE NOT EXISTS (SELECT 1 FROM sales s WHERE s.id = r.sale_id AND s.customer_id = r.customer_id)
+      UNION ALL SELECT 'canje ' || ${id8("r.id")} || ': descuento ' || r.discount_cents || ' > tope ' || cap || ', o mayor que el de su línea (' || COALESCE(i.discount_cents, 'sin línea') || ')'
+        FROM (SELECT COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'loyalty_reward_cap_cents'), 450) AS cap) c, loyalty_redemptions r
+        LEFT JOIN sale_items i ON i.sale_id = r.sale_id AND i.product_id = r.product_id
+        WHERE i.id IS NULL OR r.discount_cents > i.discount_cents OR r.discount_cents > c.cap
+      UNION ALL SELECT 'cliente ' || ${id8("customer_id")} || ': ' || active || ' canjes activos, solo ' || ((total - 1) / every) || ' premios posibles' FROM (
+          SELECT r.customer_id AS customer_id, COUNT(*) AS active,
+                 (SELECT COUNT(*) FROM sales a WHERE a.customer_id = r.customer_id) AS total,
+                 COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'loyalty_every'), 10) AS every
+          FROM loyalty_redemptions r JOIN sales s ON s.id = r.sale_id WHERE s.status = 'completada' GROUP BY r.customer_id)
+        WHERE active > ((total - 1) / every)`,
+  },
 ];
 
 async function scalar(db: Db, query: string): Promise<number> {

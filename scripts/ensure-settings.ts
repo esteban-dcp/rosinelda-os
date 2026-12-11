@@ -9,6 +9,10 @@ const REQUIRED: Record<string, string> = {
   discount_max_bps: "1000",
   // Días de cobertura que busca la sugerencia de reposición del inventario (1 a 60).
   reorder_cover_days: "7",
+  // Programa de puntos "cada N compras, un helado gratis": activado, N = 10, tope del premio $4,50 (centavos).
+  loyalty_enabled: "1",
+  loyalty_every: "10",
+  loyalty_reward_cap_cents: "450",
 };
 
 async function main() {

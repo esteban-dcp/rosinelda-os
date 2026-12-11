@@ -11,6 +11,10 @@
  * - Descuento manual del pedido: se RECALCULA aquí (nunca se confía en totales del cliente), después
  *   de las promociones y con tope para el cajero (`discount_max_bps`, validado con el rol de la BD);
  *   se prorratea en sale_items.discount_cents y se guarda en sales (manual_discount_*).
+ * - Premio de fidelidad ("cada N compras, un helado gratis"): el cliente solo manda el producto de la línea;
+ *   el servidor recalcula elegibilidad, valor y tope, comprueba el cliente (nunca Consumidor final) y reserva
+ *   el canje con un INSERT condicional DENTRO de la transacción (0 filas = PREMIO_NO_DISPONIBLE y rollback total).
+ *   Orden: promociones por línea, premio (descuento de línea), descuento manual sobre lo que queda, IVA una vez.
  * - Idempotencia: con `idempotencyKey`, reintentar un cobro ya registrado devuelve la
  *   MISMA venta/factura (`replayed: true`) sin escribir nada; un rechazo o un faltante de
  *   stock no crean venta y por tanto no consumen la clave.
@@ -25,6 +29,7 @@ import type { Db } from "@/lib/db/client";
 import {
   customers,
   invoices,
+  loyaltyRedemptions,
   paymentAttempts,
   products,
   promotions,
@@ -53,7 +58,9 @@ import {
   payCash,
   payTransfer,
 } from "@/lib/domain/payments";
-import { computeTotals, type Promotion, type Totals } from "@/lib/domain/totals";
+import type { LoyaltyConfig } from "@/lib/domain/loyalty";
+import { computeTotals, type LoyaltyRewardInput, type Promotion, type Totals } from "@/lib/domain/totals";
+import { assertRedemptionAllowed, loadLoyaltyConfig, reserveRedemption } from "@/lib/services/loyalty";
 
 export type Deps = { db: Db; now?: () => number };
 
@@ -69,6 +76,8 @@ export type CreateSaleInput = {
   payment: PaymentInput;
   /** Descuento manual del pedido (% en puntos básicos o monto en centavos) con motivo obligatorio. */
   manualDiscount?: ManualDiscountInput;
+  /** Canje del premio de fidelidad: producto de la línea cuya unidad se regala (el valor lo calcula el servidor). */
+  loyaltyRedemption?: { productId: string };
   /** UUID (o 16-64 caracteres alfanuméricos/guiones) generado por el POS por intento de cobro. */
   idempotencyKey?: string;
 };
@@ -216,6 +225,15 @@ function validateManualDiscountShape(d: unknown): ManualDiscountInput | undefine
   return { kind: "amount", cents: x.cents as number, reason };
 }
 
+function validateLoyaltyShape(d: unknown): { productId: string } | undefined {
+  if (d === undefined || d === null) return undefined;
+  const x = d as Partial<{ productId: unknown }>;
+  if (typeof d !== "object" || typeof x.productId !== "string" || x.productId === "") {
+    throw new DomainError("PREMIO_INVALIDO", "Canje de fidelidad inválido.");
+  }
+  return { productId: x.productId };
+}
+
 /** Tope del cajero en bps: ajuste `discount_max_bps` (por defecto 1000 = 10 %). */
 function cashierDiscountCap(map: Map<string, string>): number {
   const raw = map.get("discount_max_bps");
@@ -267,6 +285,7 @@ async function loadReplay(
     );
 
   const items = await tx.select().from(saleItems).where(eq(saleItems.saleId, sale.id));
+  const [redemption] = await tx.select().from(loyaltyRedemptions).where(eq(loyaltyRedemptions.saleId, sale.id));
   const [approved] = await tx
     .select()
     .from(paymentAttempts)
@@ -292,8 +311,10 @@ async function loadReplay(
         ? sale.manualDiscountBps === md.bps
         : sale.manualDiscountBps === null && sale.manualDiscountCents === md.cents)
     : sale.manualDiscountCents === 0;
+  const sameLoyalty = (redemption?.productId ?? null) === (validateLoyaltyShape(input.loyaltyRedemption)?.productId ?? null);
   if (
     !sameDiscount ||
+    !sameLoyalty ||
     sale.cashierId !== input.cashierId ||
     sale.customerId !== expectedCustomerId ||
     approved.method !== input.payment.method ||
@@ -316,15 +337,19 @@ async function loadReplay(
       qty: i.qty,
       lineSubtotalCents: i.unitPriceCents * i.qty,
       discountCents: i.discountCents,
-      // Por línea no se guarda el reparto promo/manual: se muestra todo como descuento de la línea.
-      promoDiscountCents: i.discountCents,
+      // Por línea no se guarda el reparto promo/manual: se muestra todo como descuento de la línea
+      // (salvo el premio de fidelidad, que sí consta en loyalty_redemptions).
+      promoDiscountCents: i.discountCents - (redemption && redemption.productId === i.productId ? redemption.discountCents : 0),
+      loyaltyDiscountCents: redemption && redemption.productId === i.productId ? redemption.discountCents : 0,
       manualDiscountCents: 0,
       lineTotalCents: i.lineTotalCents,
       promotionId: i.promotionId,
     })),
     subtotalCents: sale.subtotalCents,
     discountCents: sale.discountCents,
-    promoDiscountCents: sale.discountCents - sale.manualDiscountCents,
+    promoDiscountCents: sale.discountCents - sale.manualDiscountCents - (redemption?.discountCents ?? 0),
+    loyaltyDiscountCents: redemption?.discountCents ?? 0,
+    loyaltyProductId: redemption?.productId ?? null,
     manualDiscountCents: sale.manualDiscountCents,
     manualDiscountBps: sale.manualDiscountBps,
     manualDiscountReason: sale.manualDiscountReason,
@@ -370,12 +395,13 @@ export async function createSale(deps: Deps, input: CreateSaleInput): Promise<Cr
   validatePaymentShape(input.payment);
   const idemKey = validateIdempotencyKey(input.idempotencyKey);
   const manual = validateManualDiscountShape(input.manualDiscount);
+  const loyaltyReq = validateLoyaltyShape(input.loyaltyRedemption);
 
   // Comprobación + insert van en la MISMA transacción de escritura (serializada). El índice UNIQUE
   // es la red de seguridad: si aun así dos escrituras chocan, se relee y se devuelve la existente.
   let outcome: Outcome;
   try {
-    outcome = await writeTx(db, (tx) => runSale(tx, input, lines, manual, idemKey, now));
+    outcome = await writeTx(db, (tx) => runSale(tx, input, lines, manual, loyaltyReq, idemKey, now));
   } catch (e) {
     if (!idemKey || !isIdempotencyConflict(e)) throw e;
     const replay = await writeTx(db, (tx) => loadReplay(tx, idemKey, input, lines));
@@ -392,6 +418,7 @@ async function runSale(
   input: CreateSaleInput,
   lines: { productId: string; qty: number }[],
   manual: ManualDiscountInput | undefined,
+  loyaltyReq: { productId: string } | undefined,
   idemKey: string | undefined,
   now: () => number,
 ): Promise<Outcome> {
@@ -451,6 +478,17 @@ async function runSale(
   const cfg = await loadSettings(tx);
   const ivaBps = requiredIntSetting(cfg, "iva_bps", 0);
 
+  // Premio de fidelidad: el servidor decide si procede (cliente, línea, elegibilidad, disponibilidad y tope).
+  let loyalty: LoyaltyRewardInput | null = null;
+  let loyaltyCfg: LoyaltyConfig | null = null;
+  if (loyaltyReq) {
+    loyaltyCfg = await loadLoyaltyConfig(tx, true);
+    const p = productById.get(loyaltyReq.productId); // solo están los productos del carrito
+    if (!p) throw new DomainError("PREMIO_LINEA_INVALIDA", "La línea elegida para el premio no está en el pedido.");
+    await assertRedemptionAllowed(tx, { customerId, categoryId: p.categoryId, productName: p.name, cfg: loyaltyCfg });
+    loyalty = { productId: p.id, capCents: loyaltyCfg.capCents };
+  }
+
   const totals = computeTotals(
     lines.map((l) => {
       const p = productById.get(l.productId)!;
@@ -466,10 +504,15 @@ async function runSale(
     ivaBps,
     nowMs,
     manual,
+    loyalty,
   );
-  // Tope del cajero sobre el subtotal ya promocionado; el administrador llega hasta el 100 %.
+  // Tope del cajero sobre la base que recibe el descuento manual (tras promociones y premio); el administrador llega hasta el 100 %.
   if (manual && cashier.role !== "admin") {
-    assertWithinCashierCap(manual, totals.subtotalCents - totals.promoDiscountCents, cashierDiscountCap(cfg));
+    assertWithinCashierCap(
+      manual,
+      totals.subtotalCents - totals.promoDiscountCents - totals.loyaltyDiscountCents,
+      cashierDiscountCap(cfg),
+    );
   }
 
   // ── Decisión del pago ──
@@ -629,6 +672,20 @@ async function runSale(
       createdAt: nowMs,
     })
     .returning();
+
+  // Reserva atómica del premio (venta ya insertada, que no cuenta como compra de este canje).
+  // 0 filas = otro cobro se llevó el premio: se aborta TODO (stock, venta, pago) por rollback.
+  if (loyalty && loyaltyCfg) {
+    const reserved = await reserveRedemption(tx, {
+      customerId,
+      saleId: sale.id,
+      productId: loyalty.productId,
+      discountCents: totals.loyaltyDiscountCents,
+      every: loyaltyCfg.every,
+      nowMs,
+    });
+    if (!reserved) throw new DomainError("PREMIO_NO_DISPONIBLE", "El cliente no tiene un helado gratis disponible.");
+  }
 
   const items = await tx
     .insert(saleItems)

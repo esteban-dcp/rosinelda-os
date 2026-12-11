@@ -258,6 +258,7 @@ El backend vive en rutas de API de Next (`src/app/api/`), solo lectura y sin aut
 
 - `pnpm db:verify` (`scripts/verify.ts`, `src/lib/services/integrity.ts`) recalcula en solo lectura las invariantes de la BD configurada (stock = suma del ledger, totales de venta, descuentos, secuencia de facturas, reposición por anulación, pagos, venta↔factura) e imprime ✔/✘ por regla.
 - Resumen: gráfico "Ventas por sabor" y chip "Helado del día" en el sitio (sabor activo más vendido de los últimos 7 días).
+- Programa de puntos "cada 10 compras, un helado gratis" (Anexo; ADR-004): solo clientes identificados, contador derivado de las ventas completadas (sin columna acumulada), canje atómico dentro de `createSale` (una unidad de una línea cono/copa/sabor, hasta el tope de Ajustes; no combina con Consumidor final). Tarjeta de progreso y botón "Canjear helado gratis" en el POS, línea "Premio de fidelidad" en factura y ticket, y chip en el sitio público. Se configura en Ajustes → Fidelidad (`loyalty_enabled`, `loyalty_every`, `loyalty_reward_cap_cents`).
 - Inventario: "Sugerencia de reposición" (consumo medio de 14 días, cobertura y cantidad para los días de `reorder_cover_days`, 7 por defecto, editable en Ajustes) con aviso en el Resumen.
 
 ---

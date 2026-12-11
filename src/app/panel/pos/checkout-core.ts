@@ -4,8 +4,9 @@ import { can, type Role } from "@/lib/auth/permissions";
 import type { Customer } from "@/lib/services/customers";
 import { createCustomer, findCustomerByDoc } from "@/lib/services/customers";
 import { DomainError } from "@/lib/domain/errors";
+import { getLoyaltyStatus } from "@/lib/services/loyalty";
 import { createSale, MAX_LINES, MAX_QTY_PER_LINE, StockInsuficienteError, type Deps } from "@/lib/services/sales";
-import type { CheckoutResult, CustomerResult, CustomerView } from "./types";
+import type { CheckoutResult, CustomerResult, CustomerView, LoyaltyAfterSale, LoyaltyResult } from "./types";
 
 const paymentSchema = z.discriminatedUnion("method", [
   z.object({ method: z.literal("efectivo"), receivedCents: z.number().int().min(0).max(100_000_000) }),
@@ -26,6 +27,9 @@ const manualDiscountSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("amount"), cents: z.number().int().min(1).max(100_000_000), reason: z.string().max(300) }),
 ]);
 
+/** Canje del premio de fidelidad: solo el producto de la línea; elegibilidad, valor y tope los decide el servidor. */
+const loyaltyRedemptionSchema = z.object({ productId: z.string().min(1).max(100) });
+
 /** El cliente solo manda ids y cantidades: precios, descuentos y totales se recalculan en el servidor. */
 export const checkoutSchema = z.object({
   lines: z
@@ -40,6 +44,7 @@ export const checkoutSchema = z.object({
   customerId: z.string().min(1).max(100).optional(),
   payment: paymentSchema,
   manualDiscount: manualDiscountSchema.optional(),
+  loyaltyRedemption: loyaltyRedemptionSchema.optional(),
   /** UUID por intento de cobro del carrito actual: hace seguro reintentar tras un corte de red. */
   idempotencyKey: z
     .string()
@@ -74,6 +79,7 @@ export async function runCheckout(deps: Deps, actor: CheckoutActor, raw: unknown
   try {
     const r = await createSale(deps, { cashierId: actor.id, ...parsed.data });
     if (!r.ok) return { ok: false, kind: r.status, reason: r.reason, attemptId: r.attemptId };
+    const loyalty = await loyaltyAfterSale(deps, r.sale.customerId, parsed.data.loyaltyRedemption !== undefined);
     return {
       ok: true,
       saleId: r.sale.id,
@@ -83,12 +89,14 @@ export async function runCheckout(deps: Deps, actor: CheckoutActor, raw: unknown
       subtotalCents: r.totals.subtotalCents,
       discountCents: r.totals.discountCents,
       promoDiscountCents: r.totals.promoDiscountCents,
+      loyaltyDiscountCents: r.totals.loyaltyDiscountCents,
       manualDiscountCents: r.totals.manualDiscountCents,
       manualDiscountReason: r.totals.manualDiscountReason,
       taxCents: r.totals.taxCents,
       totalCents: r.totals.totalCents,
       changeCents: r.changeCents,
       replayed: r.replayed === true,
+      loyalty,
     };
   } catch (e) {
     if (e instanceof StockInsuficienteError) {
@@ -108,6 +116,41 @@ export async function runCheckout(deps: Deps, actor: CheckoutActor, raw: unknown
     if (e instanceof DomainError) return { ok: false, kind: "validacion", code: e.code, message: e.message };
     console.error("checkout falló", e);
     return { ok: false, kind: "error", message: "No se pudo procesar el cobro. Intente de nuevo." };
+  }
+}
+
+/**
+ * Estado de fidelidad tras cobrar (solo para el mensaje de caja). Nunca debe romper un cobro ya hecho:
+ * ante cualquier fallo devuelve null. Consumidor final o programa desactivado: null.
+ */
+async function loyaltyAfterSale(deps: Pick<Deps, "db">, customerId: string, redeemed: boolean): Promise<LoyaltyAfterSale | null> {
+  try {
+    const s = await getLoyaltyStatus(deps, customerId);
+    if (!s.enabled || !s.accrues) return null;
+    return {
+      purchases: s.purchases,
+      every: s.every,
+      cycle: s.cycle,
+      available: s.available,
+      earnedNow: s.purchases > 0 && s.cycle === 0,
+      redeemedNow: redeemed,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Estado de fidelidad del cliente elegido en el POS (la tarjeta de progreso). */
+export async function runLoyaltyStatus(deps: Pick<Deps, "db">, raw: unknown): Promise<LoyaltyResult> {
+  const id = z.string().min(1).max(100).safeParse(raw);
+  if (!id.success) return { ok: false, message: "Cliente inválido." };
+  try {
+    const s = await getLoyaltyStatus(deps, id.data);
+    return { ok: true, status: { enabled: s.enabled, accrues: s.accrues, purchases: s.purchases, every: s.every, cycle: s.cycle, earned: s.earned, redeemed: s.redeemed, available: s.available, toNext: s.toNext, capCents: s.capCents } };
+  } catch (e) {
+    if (e instanceof DomainError) return { ok: false, message: e.message };
+    console.error("fidelidad falló", e);
+    return { ok: false, message: "No se pudo consultar la fidelidad del cliente." };
   }
 }
 

@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import type { ReactNode } from "react";
 import { EmptyArt } from "@/components/brand/empty-art";
 import { ProductVisual } from "@/components/product-visual";
 import { AnimatedNumber } from "@/components/ui/animated-number";
@@ -39,6 +40,7 @@ export function CartPanel({
   validateDiscount,
   onApplyDiscount,
   onRemoveDiscount,
+  loyaltySlot,
   onChangeCustomer,
   onDelta,
   onRemove,
@@ -60,6 +62,8 @@ export function CartPanel({
   validateDiscount: (d: ManualDiscountInput) => string | null;
   onApplyDiscount: (d: ManualDiscountInput) => void;
   onRemoveDiscount: () => void;
+  /** Tarjeta de fidelidad (progreso y canje) bajo el cliente. */
+  loyaltySlot?: ReactNode;
   onChangeCustomer: () => void;
   onDelta: (productId: string, delta: number) => void;
   onRemove: (productId: string) => void;
@@ -86,6 +90,8 @@ export function CartPanel({
           Cambiar
         </span>
       </button>
+
+      {loyaltySlot}
 
       {cart.length === 0 ? (
         <div className="vp-rise flex flex-col items-center gap-2 rounded-[1.25rem] border-2 border-dashed border-line px-4 py-8 text-center">
@@ -123,6 +129,11 @@ export function CartPanel({
                 {promo && l && (
                   <p className="vp-rise w-fit rounded-pill bg-success-bg px-2.5 py-0.5 text-sm font-semibold text-success">
                     {promo}: −{formatCents(l.promoDiscountCents)}
+                  </p>
+                )}
+                {l && l.loyaltyDiscountCents > 0 && (
+                  <p className="vp-rise w-fit rounded-pill bg-accent px-2.5 py-0.5 text-sm font-semibold text-on-accent" data-num>
+                    Premio de fidelidad: −{formatCents(l.loyaltyDiscountCents)}
                   </p>
                 )}
                 <div className="flex items-center justify-between gap-2">
@@ -174,6 +185,9 @@ export function CartPanel({
       <dl className="flex flex-col gap-1.5 rounded-[1.25rem] bg-surface-2 p-4" aria-live="polite" aria-atomic="true">
         <Row label="Subtotal" value={totals?.subtotalCents ?? 0} />
         <Row label="Promociones" value={totals?.promoDiscountCents ?? 0} minus tone={totals && totals.promoDiscountCents > 0 ? "success" : undefined} />
+        {(totals?.loyaltyDiscountCents ?? 0) > 0 && (
+          <Row label="Premio de fidelidad" value={totals?.loyaltyDiscountCents ?? 0} minus tone="success" />
+        )}
         <Row label="Descuento manual" value={totals?.manualDiscountCents ?? 0} minus tone={totals && totals.manualDiscountCents > 0 ? "success" : undefined} />
         <Row label={`IVA (${ivaLabel(ivaBps)})`} value={totals?.taxCents ?? 0} />
         <div className="mt-1.5 flex items-baseline justify-between border-t-2 border-dashed border-line-strong/50 pt-2.5">

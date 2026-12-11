@@ -112,6 +112,43 @@ export function AjustesView({ initial }: { initial: SettingsForm }) {
           </p>
         </Section>
 
+        <Section title="Fidelidad" description="Programa de puntos: cada N compras de un cliente identificado, un helado gratis.">
+          <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border border-line-strong p-3 font-semibold has-focus-visible:outline-3 has-focus-visible:outline-focus sm:col-span-2">
+            <input
+              id="ajuste-loyalty_enabled"
+              name="loyalty_enabled"
+              type="checkbox"
+              role="switch"
+              checked={values.loyalty_enabled === "1"}
+              disabled={pending}
+              onChange={(e) => {
+                setValues((v) => ({ ...v, loyalty_enabled: e.target.checked ? "1" : "0" }));
+                setStatus(null);
+              }}
+              className="size-6 accent-primary"
+            />
+            Programa de puntos activado
+          </label>
+          <Field
+            label="Compras por helado gratis"
+            hint="Entero de 2 a 50. Ejemplo: 10 = cada 10 compras, un helado gratis."
+            inputMode="numeric"
+            maxLength={2}
+            {...props("loyalty_every")}
+          />
+          <Field
+            label="Tope del premio (USD)"
+            hint="Lo máximo que se regala por helado, con hasta 2 decimales. Ej. 4,50. Se descuenta el menor entre el precio de una unidad y este tope."
+            inputMode="decimal"
+            maxLength={7}
+            {...props("loyalty_reward_cap_cents")}
+          />
+          <p role="note" className={notice}>
+            Solo acumulan los clientes identificados (el Consumidor final no). Las compras se cuentan de las ventas completadas: al anular una venta se ajusta solo.
+            <strong> Cambiar las compras por premio recalcula los premios disponibles de todos los clientes</strong>; los canjes ya hechos se conservan. Desactivar el programa oculta el progreso y el canje en caja, pero el conteo sigue.
+          </p>
+        </Section>
+
         <Section title="Inventario" description="Sugerencia de reposición de insumos.">
           <Field
             label="Días de cobertura a reponer"

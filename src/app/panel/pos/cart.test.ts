@@ -9,11 +9,13 @@ import {
   changeFor,
   changeQty,
   filterProducts,
+  loyaltyOptions,
   MAX_QTY,
   checkoutSignature,
   parseCash,
   parseDiscountForm,
   parsePercentToBps,
+  previewOrder,
   previewTotals,
   previewWithDiscount,
   promotionNames,
@@ -23,6 +25,7 @@ import {
   syncWithCatalog,
   toCheckoutLines,
   type Cart,
+  type CartItem,
 } from "./cart";
 
 const cono: PosProduct = { id: "p1", name: "Cono", description: "", priceCents: 200, imageUrl: null, categoryId: "c1", sellableUnits: 3 };
@@ -210,5 +213,54 @@ describe("descuento manual en el POS", () => {
     expect(checkoutSignature(c, null, pct(1000))).not.toBe(checkoutSignature(c, null));
     expect(checkoutSignature(c, null, pct(1000))).not.toBe(checkoutSignature(c, null, pct(500)));
     expect(checkoutSignature(c, null, pct(1000))).toBe(checkoutSignature(c, null, pct(1000)));
+  });
+});
+
+describe("fidelidad en el carrito", () => {
+  const cono = (qty = 1): CartItem => ({ productId: "p-cono", categoryId: "c1", name: "Cono", unitPriceCents: 200, qty, maxQty: 10 });
+  const copa: CartItem = { productId: "p-copa", categoryId: "c1", name: "Copa", unitPriceCents: 350, qty: 1, maxQty: 10 };
+  const agua: CartItem = { productId: "p-agua", categoryId: "c2", name: "Agua", unitPriceCents: 100, qty: 1, maxQty: 10 };
+  const kind = (id: string) => ({ "p-cono": "cono", "p-copa": "copa", "p-agua": "otro" })[id];
+  const NOW = 1_800_000_000_000;
+
+  it("la firma de cobro cambia con el canje (otra clave de idempotencia)", () => {
+    const a = checkoutSignature([cono(), agua], "c1", null, null);
+    const b = checkoutSignature([cono(), agua], "c1", null, "p-cono");
+    const c = checkoutSignature([cono(), agua], "c1", null, "p-agua");
+    expect(new Set([a, b, c]).size).toBe(3);
+    expect(checkoutSignature([cono(), agua], "c1")).toBe(a);
+  });
+
+  it("opciones: solo copa/cono/sabor, con valor = min(neto unitario, tope)", () => {
+    const opts = loyaltyOptions([cono(3), copa, agua], kind, [], 1500, NOW, 300);
+    expect(opts).toEqual([
+      { productId: "p-cono", name: "Cono", qty: 3, unitNetCents: 200, rewardCents: 200 },
+      { productId: "p-copa", name: "Copa", qty: 1, unitNetCents: 350, rewardCents: 300 }, // tope $3,00
+    ]);
+    expect(loyaltyOptions([], kind, [], 1500, NOW, 300)).toEqual([]);
+  });
+
+  it("vista previa con premio: mismos números que el servidor y premio separado", () => {
+    // cono 200 + agua 100 = 300; premio 200; base 100; IVA 15; total 115
+    const r = previewOrder([cono(), agua], [], 1500, NOW, null, 1000, { productId: "p-cono", capCents: 450 });
+    expect(r.error).toBeNull();
+    expect(r.loyaltyError).toBeNull();
+    expect(r.totals).toMatchObject({ subtotalCents: 300, loyaltyDiscountCents: 200, promoDiscountCents: 0, manualDiscountCents: 0, baseCents: 100, taxCents: 15, totalCents: 115 });
+  });
+
+  it("el tope del cajero para el descuento manual se mide tras el premio (10 % de 100 = 10)", () => {
+    const loy = { productId: "p-cono", capCents: 450 };
+    const manual = (cents: number) => ({ kind: "amount" as const, cents, reason: "Cortesía" });
+    expect(previewOrder([cono(), agua], [], 1500, NOW, manual(11), 1000, loy).error).toMatch(/máximo permitido/);
+    expect(previewOrder([cono(), agua], [], 1500, NOW, manual(10), 1000, loy).error).toBeNull();
+    expect(previewOrder([cono(), agua], [], 1500, NOW, manual(11), null, loy).totals?.manualDiscountCents).toBe(11); // administrador
+  });
+
+  it("premio inválido para el pedido (línea ausente o ya gratis): se descarta con aviso", () => {
+    const r = previewOrder([agua], [], 1500, NOW, null, 1000, { productId: "p-cono", capCents: 450 });
+    expect(r.loyaltyError).toMatch(/ya no aplica/);
+    expect(r.totals).toMatchObject({ loyaltyDiscountCents: 0, totalCents: 115 });
+    const free = previewOrder([cono()], [{ id: "x", name: "100 %", kind: "percent", value: 100, scope: "all", active: true }], 1500, NOW, null, 1000, { productId: "p-cono", capCents: 450 });
+    expect(free.loyaltyError).toMatch(/ya no aplica/);
   });
 });
