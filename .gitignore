@@ -58,3 +58,7 @@ test-results/
 playwright-report/
 .claude/
 graphify-out/cache/
+
+# playwright
+/test-results/
+/playwright-report/

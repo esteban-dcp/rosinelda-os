@@ -64,8 +64,8 @@ La Rosinelda necesita dos cosas: **vender y controlar** (caja, facturas, insumos
 | Imágenes | Vercel Blob + sharp | Fotos de producto subidas y convertidas a WebP. |
 | Autenticación | Propia: `jose` (JWT firmado en cookie) + `scrypt` de Node | Sin dependencia externa; hash con sal por usuario y comparación en tiempo constante. |
 | Validación | zod 4 | Entradas de formularios y acciones. |
-| Pruebas | Vitest 5 | 459 pruebas (dominio, servicios sobre libSQL real, permisos, contraste). |
-| E2E | Playwright (dependencia de desarrollo) | Instalado para verificación en navegador; **no hay suite E2E versionada** (ver sección 7). |
+| Pruebas | Vitest 5 | 484 pruebas (dominio, servicios sobre libSQL real, permisos, contraste, componentes). |
+| E2E | Playwright 1.65 | Suite versionada en `e2e/` (`pnpm e2e`) que recorre el checklist de la Fase 1 en un navegador real contra producción (ver sección 7). |
 | CI | GitHub Actions | `typecheck`, `lint`, `test` y `build` en cada push y PR. |
 
 Gestor de paquetes: pnpm 11. Node 22.
@@ -273,7 +273,7 @@ Datos útiles: tarjeta rechazada con últimos 4 dígitos `0000` (configurable en
 ### Pruebas automatizadas
 
 ```bash
-pnpm vitest run --pool=forks --maxWorkers=1   # 31 archivos, 459 pruebas
+pnpm vitest run --pool=forks --maxWorkers=1   # 33 archivos, 484 pruebas
 pnpm typecheck                                # next typegen && tsc --noEmit
 pnpm lint                                     # eslint
 pnpm build                                    # lo ejecuta también la CI
@@ -291,10 +291,35 @@ pnpm build                                    # lo ejecuta también la CI
 | `src/lib/services/settings.test.ts` | 38 | Validación de ajustes, IVA, regla de tarjeta |
 | `src/lib/auth/*.test.ts` | 53 | Matriz de permisos, sesión firmada, login |
 | `src/app/panel/**/*.test.ts` | 56 | Carrito, cobro, anulación, catálogo y filtros de cada pantalla |
-| `src/styles/contrast.test.ts` | 30 | Contraste AA de la paleta (claro y oscuro) |
+| `src/styles/contrast.test.ts` | 34 | Contraste AA de la paleta (claro y oscuro) |
+| `src/components/**/*.test.ts` | 21 | Ilustración por sabor y horario de apertura del sitio |
 | Resto de `src/lib/services/*.test.ts` | 41 | Catálogo, clientes, resumen, imágenes, POS y sitio público |
 
-No existe una suite E2E automatizada en el repositorio: la verificación en navegador se hizo manualmente.
+#### Pruebas E2E (Playwright, contra producción)
+
+```bash
+pnpm e2e                                          # https://rosinelda.siramong.qzz.io
+E2E_BASE_URL=https://rosinelda-os-delta.vercel.app pnpm e2e   # otro entorno
+PLAYWRIGHT_CHROMIUM_PATH=/ruta/a/chromium pnpm e2e            # navegador instalado a mano (opcional)
+```
+
+`playwright.config.ts` y `e2e/produccion.spec.ts`: 11 casos en serie y con un solo worker, que usan el navegador como lo haría el jurado (roles y etiquetas accesibles, esperas por condiciones, sin pausas fijas). Los valores esperados se calculan del estado real (precios del POS, recetas y stock leídos de la interfaz; IVA del 15 % con un oráculo aparte, no con la función de la app):
+
+| Caso | Qué comprueba |
+|---|---|
+| a | El sitio público carga con productos, fotos y promociones reales |
+| b | El cajero inicia sesión y no ve Ajustes en el menú |
+| c | Venta en efectivo: vuelto correcto, factura con número, IVA 15 % y stock descontado según la receta |
+| d | Tarjeta terminada en `0000` rechazada: no cierra la venta, no descuenta stock, no crea factura y el intento queda guardado |
+| e | Tarjeta válida aprueba y descuenta stock |
+| f | Transferencia con referencia: sin confirmar queda pendiente; confirmada cierra la venta |
+| g | Venta sin stock bloqueada (producto agotado y carrito obsoleto tras otra venta), sin cambios de stock ni facturas |
+| h | El cajero no accede a Ajustes (redirige a `/panel/sin-permiso`) ni edita catálogo, precios, promociones o inventario; los endpoints de edición responden 403 |
+| i | El admin anula una factura con motivo y el stock se repone exactamente (comprobado numéricamente) |
+| j | El admin cambia un precio y se ve en el sitio público y en el POS; luego se revierte |
+| k | Los números de factura creados son distintos y consecutivos (los rechazos no consumen número) |
+
+La suite **crea ventas reales**: ejecútela solo contra una base de demostración y restáurela después con `pnpm db:seed --reset` (el seed vuelve a poner las fotos del manifiesto y los ajustes).
 
 ---
 
