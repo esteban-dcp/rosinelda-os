@@ -1,0 +1,5 @@
+docs/given-refs
+.env*
+local.db*
+*.mp4
+*.zip
