@@ -9,6 +9,8 @@ const CASHIER_ALLOWED: Action[] = [
   "inventory:view",
   "promo:view",
   "dashboard:view",
+  "kitchen:view",
+  "kitchen:update",
 ];
 
 describe("can()", () => {

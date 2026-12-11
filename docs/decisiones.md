@@ -29,3 +29,19 @@
 - El total del armador es la suma de componentes sin promociones ni IVA; el pedido y el servidor calculan ambos como siempre. Los topes de stock descuentan lo que ya está en el pedido; los insumos compartidos entre productos (leche, azúcar) los valida el servidor al cobrar (`sin_stock`).
 
 **Consecuencias.** En la factura el helado aparece desglosado por componentes (no como una sola línea "Helado armado").
+
+## ADR-003: Pantalla de cocina (estado del pedido)
+
+**Contexto.** El Anexo de las bases sugiere una pantalla de cocina con los estados "en preparación", "listo" y "entregado". Hasta ahora una venta cobrada no decía nada sobre su preparación.
+
+**Decisión.**
+- Dos columnas aditivas en `sales` (migración `0003`, `ALTER TABLE ... ADD COLUMN` escrita a mano como la `0002`): `fulfillment_status` (`NOT NULL`, `CHECK` en los tres estados, por defecto `entregada`) y `fulfillment_updated_at` (epoch ms, nullable), más el índice `(fulfillment_status, created_at)`. El estado vive en la venta (no en una tabla nueva) porque es 1:1 con ella y no tiene historial.
+- El valor por defecto `entregada` deja las ventas existentes fuera del tablero; `createSale` inserta explícitamente `en_preparacion`, sin tocar su contrato, atomicidad ni idempotencia (un reintento con la misma clave no vuelve a crear ni a reabrir el pedido).
+- `advanceFulfillment` (`src/lib/services/kitchen.ts`) solo avanza un paso (`en_preparacion` -> `lista` -> `entregada`): no retrocede ni salta (`TRANSICION_INVALIDA`). Pedir el estado en el que ya está (doble clic o dos pantallas) responde ok sin escribir. El `UPDATE` es condicional al estado anterior y a que la venta siga completada, así que una carrera no pisa otro cambio ni una anulación.
+- Las ventas anuladas no aparecen en cocina y no se pueden avanzar (`VENTA_ANULADA`); conservan el estado que tenían. El tablero muestra además las entregadas de los últimos 30 min (contexto; las previas a la migración cuentan por su fecha de venta).
+- Permisos: `kitchen:view` y `kitchen:update`, para administrador y cajero, verificados en servidor. No son permisos de edición: el cajero sigue sin `*:edit` ni `invoice:void`.
+- Los ítems se agrupan por nombre dentro de cada venta, de modo que los componentes del armador de helados (ADR-002) salen en una sola tarjeta.
+- Actualización: el cliente llama `router.refresh()` cada 5 s mientras la pestaña esté visible (pausa si está oculta y se pone al día al volver). No hay WebSockets; el costo es una lectura pequeña por pantalla abierta cada 5 s.
+
+**Consecuencias.** Primero hay que aplicar la migración `0003` en Turso y luego desplegar (el código nuevo escribe y lee las columnas nuevas). No hay vuelta atrás de estado (corregir un "listo" por error exige editar la BD). Cocina no interviene en el cobro, el stock ni la factura.
+

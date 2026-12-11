@@ -720,3 +720,19 @@ test.skip("l) armar helado: una línea por componente, total al centavo y stock 
   for (const p of parts) expected = applyRecipe(expected, partRecipes.get(p.name)!, p.qty, -1);
   expect(await readStock(page)).toEqual(expected);
 });
+
+// ───────────── (m) pantalla de cocina ─────────────
+
+// Activar tras migrar Turso (migración 0003) y desplegar.
+test.skip("m) cocina: el pedido cobrado entra 'en preparación' y avanza a listo y entregado", async () => {
+  const page = cajero.page;
+  const sale = created[created.length - 1];
+  await page.goto("/panel/cocina");
+  await expect(page.getByRole("heading", { name: "Cocina", level: 1 })).toBeVisible();
+  const card = page.locator(`li[data-status]`).filter({ hasText: `#${sale.seq}` }).first();
+  await expect(card).toHaveAttribute("data-status", "en_preparacion");
+  await card.getByRole("button", { name: /^Marcar listo/ }).click();
+  await expect(page.locator(`li[data-status="lista"]`).filter({ hasText: `#${sale.seq}` })).toBeVisible();
+  await page.locator(`li[data-status="lista"]`).filter({ hasText: `#${sale.seq}` }).getByRole("button", { name: /^Marcar entregado/ }).click();
+  await expect(page.locator(`li[data-status="entregada"]`).filter({ hasText: `#${sale.seq}` })).toBeVisible();
+});

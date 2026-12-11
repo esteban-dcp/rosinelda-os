@@ -124,6 +124,8 @@ erDiagram
     int manual_discount_bps "nullable, CHECK 0..10000"
     text manual_discount_reason "nullable"
     text manual_discount_by FK "nullable"
+    text fulfillment_status "en_preparacion|lista|entregada, default entregada, CHECK"
+    int fulfillment_updated_at "nullable, epoch ms"
     int created_at
   }
   sale_items {
@@ -186,6 +188,15 @@ erDiagram
 | `tax_cents`, `total_cents` | IVA (una sola vez, half-up) sobre `subtotal - discount_cents` y total. |
 
 Invariantes: `subtotal_cents - discount_cents = base`, `base + tax_cents = total_cents` y `suma(sale_items.line_total_cents) = base`. Las columnas `manual_discount_*` se añadieron en la migración `0002` con `ALTER TABLE ... ADD COLUMN` (aditiva; las ventas anteriores quedan en 0/`NULL`). Los `CHECK` son de columna.
+
+### `sales` (cocina)
+
+| Columna | Significado |
+|---|---|
+| `fulfillment_status` | Estado de preparación: `en_preparacion` -> `lista` -> `entregada`. `NOT NULL`, por defecto `entregada`, con `CHECK (... IN ('en_preparacion','lista','entregada'))`. `createSale` crea las ventas nuevas en `en_preparacion`. |
+| `fulfillment_updated_at` | Epoch ms del último cambio de estado; `NULL` si nunca cambió. |
+
+Índice `sales_fulfillment_idx (fulfillment_status, created_at)` para el tablero. Las columnas se añadieron en la migración `0003` con `ALTER TABLE ... ADD COLUMN` (aditiva): las ventas anteriores quedan `entregada` y no aparecen como pendientes. El estado solo avanza un paso (`advanceFulfillment`); las ventas anuladas no se muestran en cocina y conservan su estado. Ver ADR-003 en [decisiones.md](decisiones.md).
 
 `counters` y `settings` no tienen relaciones: son tablas de clave-valor (el secuencial de factura y la configuración del negocio, incluida la tasa de IVA y `discount_max_bps`, el tope de descuento manual del cajero).
 

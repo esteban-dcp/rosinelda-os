@@ -13,6 +13,8 @@ export const ACTIONS = [
   "promo:view",
   "promo:edit",
   "dashboard:view",
+  "kitchen:view",
+  "kitchen:update",
   "settings:edit",
 ] as const;
 
@@ -26,6 +28,8 @@ const CASHIER_ACTIONS: ReadonlySet<Action> = new Set<Action>([
   "inventory:view",
   "promo:view",
   "dashboard:view",
+  "kitchen:view",
+  "kitchen:update", // avanzar el estado de preparación de un pedido; no es edición de catálogo
 ]);
 
 /** Matriz de permisos. Admin: todo. Cajero: vender y consultar (nunca editar). */

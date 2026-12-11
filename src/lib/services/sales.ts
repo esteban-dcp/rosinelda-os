@@ -624,6 +624,8 @@ async function runSale(
       manualDiscountBps: totals.manualDiscountBps,
       manualDiscountReason: totals.manualDiscountReason,
       manualDiscountBy: manual ? input.cashierId : null,
+      // Entra al tablero de cocina; las ventas previas a la migración 0003 quedan 'entregada'.
+      fulfillmentStatus: "en_preparacion",
       createdAt: nowMs,
     })
     .returning();

@@ -8,6 +8,7 @@ import {
   BookIcon,
   BoxIcon,
   ChartIcon,
+  ClockIcon,
   ConeIcon,
   GearIcon,
   ReceiptIcon,
@@ -23,6 +24,7 @@ interface Item {
 const ICONS: Record<string, typeof ChartIcon> = {
   "/panel": ChartIcon,
   "/panel/pos": ConeIcon,
+  "/panel/cocina": ClockIcon,
   "/panel/facturas": ReceiptIcon,
   "/panel/catalogo": BookIcon,
   "/panel/inventario": BoxIcon,

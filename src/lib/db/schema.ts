@@ -210,6 +210,14 @@ export const sales = sqliteTable(
     manualDiscountBps: integer("manual_discount_bps"),
     manualDiscountReason: text("manual_discount_reason"),
     manualDiscountBy: text("manual_discount_by").references(() => users.id),
+    // Pantalla de cocina: en_preparacion -> lista -> entregada (solo hacia adelante). Las ventas
+    // anteriores a la migración 0003 quedan 'entregada'; las nuevas nacen 'en_preparacion'.
+    // El CHECK (IN los tres estados) vive en la migración 0003 como CHECK de columna.
+    fulfillmentStatus: text("fulfillment_status", { enum: ["en_preparacion", "lista", "entregada"] })
+      .notNull()
+      .default("entregada"),
+    // Epoch ms del último cambio de estado de cocina; NULL si nunca cambió.
+    fulfillmentUpdatedAt: integer("fulfillment_updated_at"),
     createdAt: createdAt(),
   },
   (t) => [
@@ -218,6 +226,7 @@ export const sales = sqliteTable(
       sql`${t.subtotalCents} >= 0 AND ${t.discountCents} >= 0 AND ${t.taxCents} >= 0 AND ${t.totalCents} >= 0`,
     ),
     index("sales_created_at_idx").on(t.createdAt),
+    index("sales_fulfillment_idx").on(t.fulfillmentStatus, t.createdAt),
     uniqueIndex("sales_idempotency_key_uq").on(t.idempotencyKey),
   ],
 );
