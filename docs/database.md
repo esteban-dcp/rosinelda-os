@@ -60,6 +60,7 @@ erDiagram
   promotions {
     text id PK
     text name
+    text description
     text kind
     int value
     text scope

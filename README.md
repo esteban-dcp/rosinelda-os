@@ -1,36 +1,335 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Rosinelda OS
 
-## Getting Started
+Sistema de gestión (punto de venta, facturas, inventario, promociones) y sitio público para **La Rosinelda**, heladería de Ibarra (Ecuador). Proyecto para **VibeThon 2026** (IEEE Computer Society UTN SBC).
 
-First, run the development server:
+- Producción: <https://rosinelda.siramong.qzz.io> (respaldo: <https://rosinelda-os-delta.vercel.app>)
+- Panel de gestión: `/login` → `/panel`
+- CI: [![CI](https://github.com/esteban-dcp/rosinelda-os/actions/workflows/ci.yml/badge.svg)](https://github.com/esteban-dcp/rosinelda-os/actions/workflows/ci.yml)
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+<!-- SCREENSHOTS -->
+## Capturas
+
+> Pendiente: completar con capturas reales (guardarlas en `docs/screenshots/` y enlazarlas aquí). No se incluyen imágenes inventadas.
+
+| Sitio público | Punto de venta | Factura imprimible | Panel de resumen |
+|---|---|---|---|
+|  |  |  |  |
+
+<!-- /SCREENSHOTS -->
+
+---
+
+## 1. Qué es y qué resuelve
+
+La Rosinelda necesita dos cosas: **vender y controlar** (caja, facturas, insumos, promociones) y **mostrarse** (menú, promociones, ubicación). Esta app hace ambas sobre una única base de datos: lo que el administrador cambia en el catálogo o en las promociones aparece al instante en el POS y en el sitio público.
+
+### Reglas centrales (de las bases) y cómo se cumplen
+
+| Regla | Implementación |
+|---|---|
+| Todo contra la BD | Nombres, precios, stock y promociones se leen de la BD dentro de la transacción; el cliente solo envía ids y cantidades. |
+| Venta atómica | Venta, ítems, pago, descuento de insumos, movimientos y factura en **una** transacción (`createSale`). |
+| Sin stock no se vende | `UPDATE` condicional + `CHECK (stock_qty >= 0)`: no existe deuda de stock. |
+| Anular repone stock | `voidInvoice` inserta movimientos `anulacion` y devuelve las cantidades; no borra filas. |
+| Pago aprobado cierra la venta | Un pago rechazado solo deja su intento (`payment_attempts.sale_id` nulo); no crea venta ni factura. |
+| IVA configurable (15 %) | `settings.iva_bps` (1500 = 15 %), editable en Ajustes; cada venta guarda su snapshot. |
+| Dinero en centavos | Todo importe es `INTEGER` en centavos; sin floats. |
+| Simulaciones sin datos reales | Pagos simulados, RUC y facturas ficticios, clientes de prueba (ver sección 9). |
+
+### Los 8 módulos obligatorios
+
+| # | Módulo | Ruta | Código | Qué se demuestra / cómo probarlo |
+|---|---|---|---|---|
+| 1 | Acceso y roles | `/login`, `/panel/sin-permiso` | `src/lib/auth/`, `src/proxy.ts` | Sesión firmada y matriz admin/cajero. Entrar con ambos roles; el cajero ve menú reducido y las acciones de edición son rechazadas en servidor. |
+| 2 | Sitio público | `/` | `src/app/(site)/`, `src/components/site/`, `src/lib/services/public-site.ts` | Menú y promociones desde la BD, SEO (`sitemap`, `robots`, JSON-LD), contacto y mapa. Cambiar un precio en el panel y recargar. |
+| 3 | Punto de venta | `/panel/pos` | `src/app/panel/pos/`, `src/lib/services/sales.ts` | Carrito, cliente, efectivo con vuelto, tarjeta (rechazo con `0000`), transferencia con referencia. |
+| 4 | Facturas | `/panel/facturas`, `/panel/facturas/[id]` | `src/app/panel/facturas/`, `src/lib/services/invoices.ts` | Listado con filtros, detalle imprimible (ticket 80 mm), anulación con motivo (solo admin). |
+| 5 | Catálogo | `/panel/catalogo` | `src/app/panel/catalogo/`, `src/lib/services/catalog.ts` | CRUD de productos y categorías con foto (Vercel Blob, WebP). Solo admin edita. |
+| 6 | Inventario | `/panel/inventario` | `src/app/panel/inventario/`, `src/lib/services/inventory.ts` | Insumos, alerta de stock bajo, ingresos, ajustes, historial (ledger) y recetas. |
+| 7 | Promociones | `/panel/promociones` | `src/app/panel/promociones/`, `src/lib/services/promotions.ts` | Porcentaje o monto fijo por producto, categoría o todo; vigencia; opción de mostrar en el sitio. Efecto en POS y sitio. |
+| 8 | Resumen y ajustes | `/panel`, `/panel/ajustes` | `src/app/panel/page.tsx`, `src/lib/services/dashboard.ts`, `settings.ts` | Ventas del día, más vendidos, forma de pago, stock bajo, ventas por hora; datos del negocio, IVA, regla de tarjeta de prueba. |
+
+---
+
+## 2. Stack técnico
+
+| Componente | Tecnología (versión) | Por qué |
+|---|---|---|
+| Framework | Next.js 16.5 (App Router, `cacheComponents`) + React 19 | Server Components y Server Actions: la lógica y los permisos viven en el servidor. |
+| Lenguaje | TypeScript 5 | Tipos de punta a punta, incluido el esquema de la BD. |
+| Estilos | Tailwind CSS 4 + tokens propios (`src/styles/brand.css`) | Identidad intercambiable (Vibe Pack) y claro/oscuro con una sola definición. |
+| Base de datos | Turso (libSQL) con `@libsql/client` | SQLite administrado, barato y con transacciones; mismo motor en local (`file:`) y producción. |
+| ORM / migraciones | Drizzle ORM 0.45 + drizzle-kit | Esquema tipado y migraciones SQL versionadas en `drizzle/`. |
+| Hosting y funciones | Vercel | Despliegue desde GitHub, funciones serverless para Server Actions y rutas de subida. |
+| Imágenes | Vercel Blob + sharp | Fotos de producto subidas y convertidas a WebP. |
+| Autenticación | Propia: `jose` (JWT firmado en cookie) + `scrypt` de Node | Sin dependencia externa; hash con sal por usuario y comparación en tiempo constante. |
+| Validación | zod 4 | Entradas de formularios y acciones. |
+| Pruebas | Vitest 5 | 459 pruebas (dominio, servicios sobre libSQL real, permisos, contraste). |
+| E2E | Playwright (dependencia de desarrollo) | Instalado para verificación en navegador; **no hay suite E2E versionada** (ver sección 7). |
+| CI | GitHub Actions | `typecheck`, `lint`, `test` y `build` en cada push y PR. |
+
+Gestor de paquetes: pnpm 11. Node 22.
+
+---
+
+## 3. Arquitectura
+
+```mermaid
+flowchart LR
+  B[Navegador<br/>sitio público + panel] -->|HTTPS| N
+  subgraph V[Vercel]
+    N[Next.js 16<br/>Server Components, Server Actions, rutas de subida]
+  end
+  N -->|libSQL| T[(Turso)]
+  N -->|subida de fotos| O[(Vercel Blob)]
+  O -.->|URL pública WebP| B
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### Estructura de carpetas
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```
+src/
+  app/
+    (site)/            sitio público (/)
+    login/             inicio de sesión
+    panel/             pos, facturas, catalogo, inventario, promociones, ajustes, resumen
+      */…-core.ts      lógica de cada pantalla, testeable sin UI
+  components/          ui/ (base accesible), brand/ (logo, animación), panel/, site/
+  lib/
+    domain/            reglas puras: dinero, totales, IVA, pagos, número de factura
+    services/          casos de uso contra la BD (sales, invoices, inventory, catalog, promotions…)
+    auth/              sesión, hash, guards y matriz de permisos
+    db/                esquema Drizzle y cliente libSQL
+  styles/brand.css     único archivo de tokens (paleta, tipografía, movimiento)
+  proxy.ts             redirección optimista a /login si no hay cookie
+drizzle/               migraciones SQL (0000 inicial, 0001 idempotencia)
+scripts/               migrate, seed, subida y mapeo de fotos
+docs/                  database.md, design-system.md, DEMO_CREDENTIALS.md
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### Venta atómica (`src/lib/services/sales.ts`)
 
-## Learn More
+1. Todo se lee **dentro** de la transacción (productos, precios, promociones, stock, IVA); el cliente solo envía ids y cantidades.
+2. Se calculan totales con funciones puras del dominio (`totals.ts`, centavos enteros).
+3. Se evalúa el pago simulado. Si es **rechazado**, solo se inserta el intento (`sale_id` nulo) y no hay venta.
+4. Si es aprobado, una sola transacción inserta: venta, `sale_items` (con snapshot de nombre y precio), pago, movimientos `venta` y la factura.
+5. Descuento de stock con `UPDATE supplies SET stock_qty = stock_qty - n WHERE id = ? AND stock_qty >= n`; si no afecta fila, se aborta todo (y `CHECK >= 0` es la red de seguridad).
+6. El secuencial sale de `counters` con `INSERT … ON CONFLICT DO UPDATE … RETURNING`, dentro de la misma transacción.
+7. **Idempotencia:** el POS envía una clave UUID por intento; `sales.idempotency_key` es `UNIQUE`. Un reintento devuelve la venta original sin escribir ni descontar de nuevo; la misma clave con otro carrito es un error.
 
-To learn more about Next.js, take a look at the following resources:
+### Anulación
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+`voidInvoice` (solo admin, motivo obligatorio) marca la factura como `anulada` y la venta como `anulada`, e inserta movimientos `anulacion` que devuelven cada insumo. No se borra nada; la suma del ledger sigue coincidiendo con `stock_qty`. La factura conserva su número.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+### Autorización en servidor
 
-## Deploy on Vercel
+`src/lib/auth/permissions.ts` define la matriz; `proxy.ts` solo hace una comprobación optimista de cookie. Cada página y Server Action verifica firma, usuario activo y rol con `requirePermission`/`assertPermission`; ocultar un botón nunca es la defensa.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+| Acción | Admin | Cajero |
+|---|:-:|:-:|
+| `sell` (vender) | sí | sí |
+| `invoice:view`, `catalog:view`, `inventory:view`, `promo:view`, `dashboard:view` | sí | sí |
+| `invoice:void` (anular) | sí | no |
+| `catalog:edit`, `price:edit` | sí | no |
+| `inventory:edit` (ingresos, ajustes, recetas) | sí | no |
+| `promo:edit` | sí | no |
+| `settings:edit` (Ajustes, IVA) | sí | no |
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+### Decisiones clave
+
+| Decisión | Por qué |
+|---|---|
+| Dinero en centavos enteros; IVA en puntos básicos | Sin errores de redondeo de punto flotante. |
+| Insumos en unidad base entera (g, ml, u) | Recetas sin fracciones; stock exacto. |
+| Libro de movimientos (`stock_movements`) | Auditoría completa: cada cambio de stock tiene origen, usuario y signo. |
+| Snapshot en `sale_items` y `sales.iva_bps` | Cambiar precio, nombre o IVA no altera facturas ya emitidas. |
+| `payment_attempts` con `sale_id` nulo para rechazados | Queda traza de cada intento sin crear ventas fantasma. |
+| IVA calculado una sola vez sobre la base, redondeo half-up | Evita el doble redondeo por línea; el total cuadra con la factura. |
+| Transacciones de escritura serializadas (libSQL) | Dos ventas por la última unidad: exactamente una triunfa. |
+
+---
+
+## 4. Mapa de la base de datos
+
+14 tablas (esquema en `src/lib/db/schema.ts`, migraciones `drizzle/0000_fluffy_junta.sql` y `0001_famous_lockjaw.sql`). Detalle de decisiones en [`docs/database.md`](docs/database.md).
+
+```mermaid
+erDiagram
+  users ||--o{ sales : "cajero"
+  users ||--o{ payment_attempts : "cajero"
+  users ||--o{ stock_movements : "registra"
+  users ||--o{ invoices : "anula (voided_by)"
+  customers ||--o{ sales : "compra"
+  customers ||--o{ invoices : "factura a"
+  categories ||--o{ products : "agrupa"
+  categories ||--o{ promotions : "aplica a"
+  products ||--o{ promotions : "aplica a"
+  products ||--o{ recipe_items : "receta"
+  supplies ||--o{ recipe_items : "se consume"
+  supplies ||--o{ stock_movements : "ledger"
+  sales ||--|{ sale_items : "detalle"
+  products ||--o{ sale_items : "vendido como"
+  promotions ||--o{ sale_items : "descuento"
+  sales ||--o{ payment_attempts : "pagos"
+  sales ||--o| invoices : "factura"
+```
+
+(`counters` y `settings` son tablas clave-valor sin relaciones. El diagrama con todas las columnas está en `docs/database.md`.)
+
+| Tabla | Propósito |
+|---|---|
+| `users` | Cuentas del panel: correo, hash scrypt, rol (`admin`/`cajero`), activo. |
+| `categories` | Categorías del menú (sabor, cono, copa, topping, bebida, otro). |
+| `products` | Productos a la venta: precio en centavos, foto, activo, orden. |
+| `promotions` | Descuento porcentual o fijo por producto, categoría o todo; vigencia; visible en el sitio. |
+| `supplies` | Insumos con unidad base, existencias, mínimo y costo por unidad base. |
+| `recipe_items` | Receta: cuánto de cada insumo consume un producto. |
+| `stock_movements` | Libro de movimientos de stock (ingreso, venta, anulación, ajuste). |
+| `customers` | Clientes (cédula, RUC, pasaporte); incluye "Consumidor final". |
+| `sales` | Cabecera de venta: totales, IVA aplicado, estado, clave de idempotencia. |
+| `sale_items` | Líneas con snapshot de nombre y precio, descuento y promoción usada. |
+| `payment_attempts` | Cada intento de pago (aprobado o rechazado) con método, monto y referencia. |
+| `invoices` | Factura interna por venta: secuencial, etiqueta `001-001-…`, estado, motivo de anulación. |
+| `counters` | Secuencial atómico (factura). |
+| `settings` | Configuración del negocio, IVA y regla de tarjeta rechazada. |
+
+---
+
+## 5. Uso de la inteligencia artificial
+
+El proyecto se desarrolló con **Claude Code (Anthropic)**, dirigido por el participante, con **subagentes por módulo** (esquema y dominio, servicios, interfaz, pruebas, optimización de imágenes). No se usaron otras herramientas de IA generativa para escribir el código.
+
+| Lo delegó a la IA | Lo decidió y verificó el humano |
+|---|---|
+| Borradores del esquema Drizzle, servicios, pantallas y componentes | Reglas de negocio tomadas de las bases oficiales (stock, anulación, IVA, pagos) |
+| Pruebas unitarias e de integración sobre libSQL | Arquitectura: transacción única, centavos, ledger, permisos en servidor |
+| Conversión y optimización de fotos a WebP | Revisión de cada módulo en navegador real, no solo en pruebas |
+| Documentación inicial de `docs/` | Despliegue y control de secretos |
+
+**Control de calidad**
+
+- Pruebas con **oráculos independientes**: los totales esperados se calculan aparte, no con la misma función que se prueba.
+- Pruebas de **concurrencia**: dos ventas por la última unidad (una triunfa), 20 ventas simultáneas con números de factura consecutivos y distintos, 10 reintentos con la misma clave (una sola venta).
+- **CI obligatoria** (typecheck, lint, test, build) y regla de no desplegar con CI en rojo.
+- **Verificación visual** con capturas de pantalla de cada pantalla, en claro y oscuro.
+- Contraste AA de la paleta verificado por `src/styles/contrast.test.ts`.
+
+**Código reutilizado.** Se reaprovecharon de forma selectiva patrones de un proyecto propio anterior (**yayis-os**): tokens de diseño, componentes base y patrones de pruebas. Se reescribió todo lo que dependía de Postgres/RLS y las reglas de negocio que chocaban con las bases (permitir deuda de stock y no permitir anular). Esta app usa libSQL, permisos en servidor y anulación con reposición de stock.
+
+El historial de commits (`git log`) muestra el proceso: andamiaje, CI, dominio con tests, esquema, venta atómica, y luego un commit por módulo.
+
+---
+
+## 6. Cómo ejecutar en local
+
+Requisitos: **Node 22+** y **pnpm**.
+
+```bash
+pnpm install
+cp .env.example .env.local     # completar los valores (ver abajo)
+pnpm db:migrate                # aplica drizzle/*.sql
+pnpm db:seed --reset           # datos de demostración (borra y repuebla)
+pnpm dev                       # http://localhost:3000
+```
+
+Variables de entorno (`.env.example`, sin valores):
+
+| Variable | Uso |
+|---|---|
+| `TURSO_DATABASE_URL` | URL de Turso, o `file:./local.db` en local |
+| `TURSO_AUTH_TOKEN` | Token de Turso (no se necesita con archivo local) |
+| `BLOB_READ_WRITE_TOKEN` | Subida de imágenes a Vercel Blob |
+| `SESSION_SECRET` | Firma de la cookie de sesión (mínimo 32 caracteres) |
+
+**Despliegue en Vercel:** importar el repositorio, definir las cuatro variables en el proyecto, conectar un store de Vercel Blob y apuntar `TURSO_DATABASE_URL` a la base de Turso (ejecutar `db:migrate` y `db:seed` contra ella). Los secretos **nunca** se versionan: `.env*` está en `.gitignore` y `.vercelignore` excluye assets pesados y secretos.
+
+---
+
+## 7. Instrucciones de prueba para el jurado
+
+### Credenciales de demostración
+
+Datos ficticios creados por `pnpm db:seed` (solo para el jurado y pruebas; no son credenciales reales).
+
+| Rol | Correo | Contraseña |
+|---|---|---|
+| Administrador | `admin@rosinelda.test` | `Rosi-Admin-Paila#2026` |
+| Cajero | `cajero@rosinelda.test` | `Rosi-Caja-Paila#2026` |
+
+Datos útiles: tarjeta rechazada con últimos 4 dígitos `0000` (configurable en Ajustes); clientes ficticios Consumidor final (`9999999999999`), cédula `1000000001` y RUC `1000000002001`; el insumo **Café** está bajo el mínimo y **Palitos** está en 0 (los "Helados de palo" no se pueden vender: sin stock).
+
+### Recorrido sugerido (5 minutos)
+
+1. **Cajero** → entrar en `/login` con el cajero → `/panel/pos`.
+2. Vender **en efectivo con vuelto**: agregar productos, pagar con más efectivo del total y comprobar el vuelto.
+3. Intentar cobrar con **tarjeta** terminada en `0000`: queda rechazada y no se crea venta; reintentar con otra terminación o por **transferencia** con número de referencia.
+4. Abrir la **factura** generada en `/panel/facturas`, ver el detalle e **imprimirla** (ticket de 80 mm).
+5. Revisar `/panel/inventario` (stock descontado y movimientos) y `/panel` (ventas del día, más vendidos, forma de pago).
+6. Intentar vender "Helados de palo": se rechaza por falta de **Palitos**.
+7. **Administrador** → salir y entrar con el admin → `/panel/facturas` → **anular** la factura con un motivo → comprobar en inventario que el stock se **devolvió** (movimientos `anulacion`).
+8. En `/panel/catalogo` cambiar un precio y en `/panel/promociones` crear o editar una promoción (activa y visible en el sitio); verlo en `/panel/pos` y en el sitio público `/`.
+9. Volver como **cajero** y comprobar que no puede editar catálogo, precios, inventario, promociones ni ajustes (sin botones de edición; acceso directo a esas acciones es rechazado por el servidor).
+
+### Pruebas automatizadas
+
+```bash
+pnpm vitest run --pool=forks --maxWorkers=1   # 31 archivos, 459 pruebas
+pnpm typecheck                                # next typegen && tsc --noEmit
+pnpm lint                                     # eslint
+pnpm build                                    # lo ejecuta también la CI
+```
+
+(`pnpm test` equivale a `vitest run`; con los flags indicados se limita la memoria.) Las pruebas de servicios corren contra una base libSQL real en archivo temporal, no contra mocks.
+
+| Archivo / carpeta | Pruebas | Qué cubre |
+|---|--:|---|
+| `src/lib/domain/*.test.ts` | 156 | Dinero, totales con promociones e IVA (half-up), pagos simulados, número de factura |
+| `src/lib/services/sales.test.ts` | 24 | Venta atómica, stock, validaciones, anulación y concurrencia |
+| `src/lib/services/sales-idempotency.test.ts` | 11 | Reintentos con la misma clave (incluye 10 concurrentes) |
+| `src/lib/services/inventory.test.ts` | 19 | Ingresos, ajustes, ledger, recetas, concurrencia sin stock negativo |
+| `src/lib/services/promotions.test.ts` | 31 | Alcance, vigencia y reglas de promociones |
+| `src/lib/services/settings.test.ts` | 38 | Validación de ajustes, IVA, regla de tarjeta |
+| `src/lib/auth/*.test.ts` | 53 | Matriz de permisos, sesión firmada, login |
+| `src/app/panel/**/*.test.ts` | 56 | Carrito, cobro, anulación, catálogo y filtros de cada pantalla |
+| `src/styles/contrast.test.ts` | 30 | Contraste AA de la paleta (claro y oscuro) |
+| Resto de `src/lib/services/*.test.ts` | 41 | Catálogo, clientes, resumen, imágenes, POS y sitio público |
+
+No existe una suite E2E automatizada en el repositorio: la verificación en navegador se hizo manualmente.
+
+---
+
+## 8. Vibe Pack
+
+<!-- VIBE-PACK -->
+El pack de marca se aplica por **tokens**, sin tocar componentes (guía completa en [`docs/design-system.md`](docs/design-system.md)):
+
+| Elemento | Dónde | Cómo cambiarlo |
+|---|---|---|
+| Logo SVG | `src/components/brand/brand-mark.tsx` (hoy usa `public/brand/logo.webp`, provisional) | Reemplazar el contenido por el SVG manteniendo las props `size` y `variant`. Buscar `VIBE-PACK:`. |
+| Paleta de 3 colores | `--brand-1..3` en `src/styles/brand.css` (hoy `#E81F76`, `#6BC4E8`, `#F5CE3E`) | Editar los 3 HEX y correr `contrast.test.ts`; falla si algo baja de AA. |
+| Micro-animación | `--motion-*` y `.vp-reveal` en `brand.css`; componente `Reveal` en `src/components/brand/motion.tsx` | Ajustar duración/curva o reemplazar `Reveal` manteniendo su API. |
+
+> Pendiente: completar esta sección con el logo, la paleta y la animación definitivos cuando se aplique el pack oficial.
+<!-- /VIBE-PACK -->
+
+---
+
+## 9. Simulaciones y límites
+
+- **Pagos:** no hay pasarela. Efectivo, tarjeta y transferencia son simulados; la tarjeta se rechaza por regla (últimos 4 = `0000`, configurable).
+- **Facturas:** documentos **internos**, sin conexión al SRI; el RUC del negocio (`1790000000001`) es ficticio y la razón social dice "demostración".
+- **Datos:** usuarios, clientes, insumos, recetas y existencias son de prueba.
+- **Precios:** son de demostración, porque la heladería no publica su lista de precios.
+- **Datos reales del local** usados en el sitio: dirección (Bartolomé García 345 y Av. Teodoro Gómez de la Torre, Ibarra), teléfono (06) 264-0108, horario y redes (Instagram `rosinelda_ec`, Facebook `rosineldaec`). Provienen de **fuentes públicas** y pueden estar desactualizados.
+- Solo hay una sucursal y un punto de emisión; no hay impuestos distintos del IVA.
+
+---
+
+## 10. Créditos y licencia
+
+- **VibeThon 2026**, organizado por IEEE Computer Society UTN SBC.
+- Patrocinadores según las bases: **Rosinelda**, **MaxxNet** y **Skysitcom / GrupoSky**.
+- Los assets de marca de La Rosinelda se usan únicamente con fines del concurso.
+- Desarrollo asistido por Claude Code (Anthropic), ver sección 5.
+
+**Licencia:** proyecto de concurso, todos los derechos de marca pertenecen a sus dueños.
