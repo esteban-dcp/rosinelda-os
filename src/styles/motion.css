@@ -35,10 +35,15 @@
   background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--on-primary) 38%, transparent) 50%, transparent 70%);
   transform: translateX(-120%);
 }
-.vp-sheen:not(:disabled):hover::after,
 .vp-sheen:focus-visible::after {
   transform: translateX(120%);
   transition: transform var(--dur-4) var(--e-out);
+}
+@media (hover: hover) {
+  .vp-sheen:not(:disabled):hover::after {
+    transform: translateX(120%);
+    transition: transform var(--dur-4) var(--e-out);
+  }
 }
 
 /* ---------- Diálogos: suben y se asientan; en celular, hoja inferior ---------- */
@@ -217,8 +222,10 @@ div.vp-word.flex { display: flex; }
 .vp-seal-ring {
   transition: transform var(--dur-4) var(--e-spring);
 }
-.vp-seal:hover .vp-seal-ring {
-  transform: rotate(-40deg);
+@media (hover: hover) {
+  .vp-seal:hover .vp-seal-ring {
+    transform: rotate(-40deg);
+  }
 }
 
 /* ---------- Indicador deslizante de pestañas/chips ---------- */

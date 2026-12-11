@@ -6,6 +6,7 @@ Motor: **libSQL** (SQLite compatible). Local: `file:./local.db`; producción: **
 pnpm db:generate   # genera la migración SQL desde el esquema
 pnpm db:migrate    # aplica ./drizzle
 pnpm db:seed       # datos de demostración (--reset borra y repuebla)
+pnpm db:verify     # comprueba las invariantes de la BD (solo lectura; código 1 si falla)
 ```
 
 ## Diagrama
@@ -205,3 +206,7 @@ Invariantes: `subtotal_cents - discount_cents = base`, `base + tax_cents = total
 **Idempotencia del cobro (`sales.idempotency_key`).** El POS genera un UUID por intento de cobro y `createSale` lo guarda en `sales.idempotency_key`, con índice `UNIQUE` (los `NULL` de ventas sin clave no chocan). Un reintento con la misma clave (p. ej. tras perder la respuesta por la red) devuelve la venta y la factura originales sin escribir, descontar stock ni avanzar el secuencial; la misma clave con otro cajero, cliente, carrito o método es un error. Un pago rechazado o un faltante de stock no crean venta, así que no consumen la clave.
 
 **Descuento manual del pedido.** Se aplica después de las promociones por línea, sobre el subtotal ya promocionado, y se reparte entre las líneas por mayor resto: `sale_items.discount_cents` incluye la parte prorrateada y la suma de todas las líneas coincide con `sales.discount_cents`, de modo que `discount_cents`, la base y el IVA cuadran al centavo y el tablero (`consistent`) no cambia. `manual_discount_*` conserva el detalle (monto, % pedido, motivo, quién). Anular la factura repone stock igual y la venta anulada conserva el descuento. Ver ADR en [decisiones.md](decisiones.md).
+
+**Verificación de integridad (`pnpm db:verify`).** Comprueba, solo con `SELECT`, lo que el modelo promete: `stock_qty` = suma de `stock_movements` y nunca negativo; en ventas completadas, `total = subtotal - descuento + IVA`, suma de ítems = base y descuentos de ítems = descuento de la venta; facturas con número único, secuencia 1..N sin huecos y `counters('invoice')` al día; ventas anuladas con reposición opuesta al consumo; exactamente un pago aprobado por venta con total pagado >= total; y ninguna venta sin factura ni factura sin venta.
+
+**Sugerencia de reposición.** No agrega tablas: se calcula sobre `stock_movements` (tipos `venta` y `anulacion` de los últimos 14 días; ingresos y ajustes se ignoran) y la clave nueva `settings.reorder_cover_days` (entero 1 a 60, por defecto 7). Objetivo = consumo de N días + `min_qty`; cantidad = objetivo - stock, redondeada hacia arriba a 500 (g, ml) o 10 (u). Ver `getReorderSuggestions` en `src/lib/services/inventory.ts`.

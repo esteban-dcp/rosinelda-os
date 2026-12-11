@@ -75,9 +75,9 @@ export function PanelNav({ items }: { items: Item[] }) {
       </nav>
       <nav
         aria-label="Principal"
-        className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
+        className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] backdrop-blur-md md:hidden"
       >
-        <div ref={bottomList} className="relative flex gap-1 overflow-x-auto p-1 pr-8 [mask-image:linear-gradient(to_right,#000_calc(100%-2rem),transparent)] [scrollbar-width:none]">
+        <div ref={bottomList} className="relative flex gap-1 overflow-x-auto overscroll-x-contain p-1 pr-8 [mask-image:linear-gradient(to_right,#000_calc(100%-2rem),transparent)] [scrollbar-width:none]">
           <span
             ref={bottomInd}
             aria-hidden

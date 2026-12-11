@@ -229,6 +229,7 @@ pnpm install
 cp .env.example .env.local     # completar los valores (ver abajo)
 pnpm db:migrate                # aplica drizzle/*.sql
 pnpm db:seed --reset           # datos de demostración (borra y repuebla)
+pnpm db:verify                 # integridad de la BD (solo lectura; código 1 si algo falla)
 pnpm dev                       # http://localhost:3000
 ```
 
@@ -242,6 +243,22 @@ Variables de entorno (`.env.example`, sin valores):
 | `SESSION_SECRET` | Firma de la cookie de sesión (mínimo 32 caracteres) |
 
 **Despliegue en Vercel:** importar el repositorio, definir las cuatro variables en el proyecto, conectar un store de Vercel Blob y apuntar `TURSO_DATABASE_URL` a la base de Turso (ejecutar `db:migrate` y `db:seed` contra ella). Los secretos **nunca** se versionan: `.env*` está en `.gitignore` y `.vercelignore` excluye assets pesados y secretos.
+
+### API (rutas del mismo proyecto)
+
+El backend vive en rutas de API de Next (`src/app/api/`), solo lectura y sin autenticación; reutilizan las consultas del sitio público (`src/lib/services/public-site.ts`), así que muestran lo mismo que el sitio. Los importes van en centavos enteros y ya formateados; no emiten cabeceras CORS (solo mismo origen).
+
+| Método y ruta | Respuesta | Caché |
+|---|---|---|
+| `GET /api/health` | `200` `{ status, version, time, db: { ok, latencyMs } }`; `503` si la BD no responde (`SELECT 1`, tope 3 s). Sin datos sensibles. | `no-store` |
+| `GET /api/public/menu` | `{ currency, categories: [{ id, name, kind, products: [{ id, name, description, priceCents, price, imageUrl }] }] }`: solo productos activos. | `s-maxage=15, stale-while-revalidate=30` |
+| `GET /api/public/promotions` | `{ currency, promotions: [{ id, name, kind, value, valueLabel, scope, productName, categoryName, endsAt, imageUrl }] }`: solo activas, vigentes y marcadas para el sitio. | `s-maxage=15, stale-while-revalidate=30` |
+
+### Verificación de integridad y extras
+
+- `pnpm db:verify` (`scripts/verify.ts`, `src/lib/services/integrity.ts`) recalcula en solo lectura las invariantes de la BD configurada (stock = suma del ledger, totales de venta, descuentos, secuencia de facturas, reposición por anulación, pagos, venta↔factura) e imprime ✔/✘ por regla.
+- Resumen: gráfico "Ventas por sabor" y chip "Helado del día" en el sitio (sabor activo más vendido de los últimos 7 días).
+- Inventario: "Sugerencia de reposición" (consumo medio de 14 días, cobertura y cantidad para los días de `reorder_cover_days`, 7 por defecto, editable en Ajustes) con aviso en el Resumen.
 
 ---
 

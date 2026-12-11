@@ -4,6 +4,7 @@ import { BrandMark } from "@/components/brand/brand-mark";
 import { getPublicSettings } from "@/lib/services/public-site-data";
 import { facebookUrl, instagramUrl, mapsUrl, telHref } from "@/lib/site-links";
 import { Skeleton } from "@/components/ui/skeleton";
+import { InstallAppButton } from "@/components/pwa/install-app-button";
 import { FacebookIcon, InstagramIcon, MailIcon, PhoneIcon, PinIcon } from "./icons";
 
 export function FooterFallback() {
@@ -42,6 +43,7 @@ export async function SiteFooter() {
             >
               Ver la carta
             </Link>
+            <InstallAppButton tone="cocoa" className="ml-3 mt-6 inline-flex min-h-12 rounded-pill align-top" hintClassName="right-0 bottom-full mb-2 sm:left-0 sm:right-auto" />
           </div>
           <address className="space-y-1 not-italic">
             <p className="mb-2 text-xs font-bold uppercase tracking-[0.16em] text-on-cocoa-muted">Contacto</p>
@@ -89,7 +91,7 @@ export async function SiteFooter() {
             </span>
           </div>
         </div>
-        <div className="border-t border-on-cocoa/15 py-5 text-center text-sm text-on-cocoa-muted">
+        <div className="border-t border-on-cocoa/15 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-center text-sm text-on-cocoa-muted">
           Hecho para VibeThon 2026 · © {s.businessName}
         </div>
       </div>

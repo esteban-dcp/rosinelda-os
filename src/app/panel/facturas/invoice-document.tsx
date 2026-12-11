@@ -3,6 +3,7 @@ import { formatCents } from "@/components/ui/format";
 import { formatBps } from "@/lib/domain/discount";
 import type { getInvoiceDetail, getIssuerInfo } from "@/lib/services/invoices";
 import { formatDateTime, PAYMENT_LABEL } from "./list-params";
+import { invoiceQrPayload, qrSvgPath } from "./invoice-qr";
 import { StatusBadge } from "./status-badge";
 
 type Detail = NonNullable<Awaited<ReturnType<typeof getInvoiceDetail>>>;
@@ -10,25 +11,32 @@ type Issuer = Awaited<ReturnType<typeof getIssuerInfo>>;
 
 const DOC_LABEL = { cedula: "Cédula", ruc: "RUC", pasaporte: "Pasaporte" } as const;
 
-// Ticket de 80 mm al imprimir: se oculta todo salvo el comprobante.
+// Impresión: se oculta todo salvo el comprobante. A4 por defecto; "Imprimir ticket 80 mm"
+// (print-button.tsx) marca <html data-print="ticket"> y añade su @page antes de window.print().
 const PRINT_CSS = `
+@page { size: A4; margin: 15mm; }
 @media print {
-  @page { size: 80mm auto; margin: 3mm; }
   body * { visibility: hidden !important; }
   .invoice-doc, .invoice-doc * { visibility: visible !important; }
-  .invoice-doc { position: absolute; left: 0; top: 0; width: 74mm; max-width: none !important; margin: 0 !important;
+  .invoice-doc { position: absolute; left: 0; top: 0; width: 100%; max-width: 180mm !important; margin: 0 !important;
     padding: 0 !important; border: 0 !important; box-shadow: none !important; background: #fff !important; color: #000 !important;
-    font-size: 11px; line-height: 1.35; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    font-size: 11pt; line-height: 1.4; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .invoice-doc * { box-shadow: none !important; color: #000 !important; background: transparent !important; }
   .invoice-doc .inv-stamp { border-color: #000 !important; }
-  .invoice-doc table { font-size: 10.5px; }
-  .invoice-doc .inv-title { font-size: 14px; }
+  .invoice-doc .inv-qr svg { width: 32mm; height: 32mm; }
+  html[data-print="ticket"] .invoice-doc { width: 74mm; max-width: none !important; font-size: 11px; line-height: 1.35; }
+  html[data-print="ticket"] .invoice-doc table { font-size: 10.5px; }
+  html[data-print="ticket"] .invoice-doc .inv-title { font-size: 14px; }
+  html[data-print="ticket"] .invoice-doc .inv-qr svg { width: 30mm; height: 30mm; }
 }`;
 
 export function InvoiceDocument({ d, issuer, voidedByName }: { d: Detail; issuer: Issuer; voidedByName: string | null }) {
   const { invoice, customer, cashier, items, payments, totals } = d;
   const voided = invoice.status === "anulada";
   const paid = payments.filter((p) => p.status === "aprobado");
+  const qr = qrSvgPath(
+    invoiceQrPayload({ numberLabel: invoice.numberLabel, totalCents: totals.totalCents, createdAt: invoice.createdAt }),
+  );
 
   return (
     <article
@@ -156,7 +164,21 @@ export function InvoiceDocument({ d, issuer, voidedByName }: { d: Detail; issuer
         </section>
       )}
 
-      <footer className="mt-5 border-t border-dashed border-line-strong pt-3 text-center text-sm font-semibold">
+      <figure className="inv-qr mt-5 flex flex-col items-center gap-1.5 border-t border-dashed border-line-strong pt-4">
+        {/* QR en servidor (SVG sin JS). Margen blanco de 4 módulos: zona silenciosa del estándar. */}
+        <svg
+          viewBox={`-4 -4 ${qr.size + 8} ${qr.size + 8}`}
+          role="img"
+          aria-label={`Código QR de demostración de la factura ${invoice.numberLabel}`}
+          className="size-32 rounded-sm bg-plate text-cocoa"
+          shapeRendering="crispEdges"
+        >
+          <path d={qr.d} fill="currentColor" />
+        </svg>
+        <figcaption className="text-xs font-semibold text-muted">QR de demostración · sin validez tributaria</figcaption>
+      </figure>
+
+      <footer className="mt-4 border-t border-dashed border-line-strong pt-3 text-center text-sm font-semibold">
         Comprobante de demostración, sin validez tributaria.
         <span className="block font-normal text-muted">Sin conexión con el SRI. RUC y cédulas ficticios.</span>
       </footer>

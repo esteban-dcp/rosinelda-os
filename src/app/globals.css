@@ -56,3 +56,50 @@ html {
     radial-gradient(circle 13px at 0 var(--notch), #0000 97%, #000) left / 51% 100% no-repeat,
     radial-gradient(circle 13px at 100% var(--notch), #0000 97%, #000) right / 51% 100% no-repeat;
 }
+
+/* ---------- Sensación nativa en táctil (PWA) ---------- */
+/* Sin retardo de doble toque en controles. */
+a,
+button,
+label,
+summary,
+select,
+[role="button"] {
+  touch-action: manipulation;
+}
+/* iOS hace zoom al enfocar campos < 16 px: en pantallas táctiles, mínimo 16 px. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="range"]),
+  select,
+  textarea {
+    font-size: max(1rem, 1em);
+  }
+}
+/* App instalada: sin "tirar para recargar" ni rebote de la página entera. */
+@media (display-mode: standalone) {
+  html,
+  body {
+    overscroll-behavior-y: none;
+  }
+}
+/* Hojas/diálogos: el scroll interno no arrastra la página de atrás. */
+dialog {
+  overscroll-behavior: contain;
+}
+/* Barra de cobro del POS (fija sobre la barra inferior del panel): se aparta del indicador de inicio. */
+@media (max-width: 47.99rem) {
+  .fixed[class*="bottom-[3.6rem]"] {
+    bottom: calc(3.6rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+@media (min-width: 48rem) {
+  .fixed[class*="bottom-[3.6rem]"] {
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+  }
+}
+/* Tablet vertical (md–lg): esa barra cubre el pie de la barra lateral (Tema, Cerrar sesión); se aparta. */
+@media (min-width: 48rem) and (max-width: 63.99rem) {
+  body:has(.fixed[class*="bottom-[3.6rem]"]) aside {
+    padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+  }
+}
