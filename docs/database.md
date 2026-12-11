@@ -1,0 +1,182 @@
+# Base de datos
+
+Motor: **libSQL** (SQLite compatible). Local: `file:./local.db`; producción: **Turso** (`TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`). Esquema con Drizzle ORM (`src/lib/db/schema.ts`), migraciones en `./drizzle`.
+
+```bash
+pnpm db:generate   # genera la migración SQL desde el esquema
+pnpm db:migrate    # aplica ./drizzle
+pnpm db:seed       # datos de demostración (--reset borra y repuebla)
+```
+
+## Diagrama
+
+```mermaid
+erDiagram
+  users ||--o{ sales : "cajero"
+  users ||--o{ payment_attempts : "cajero"
+  users ||--o{ stock_movements : "registra"
+  users ||--o{ invoices : "anula (voided_by)"
+  customers ||--o{ sales : "compra"
+  customers ||--o{ invoices : "factura a"
+  categories ||--o{ products : "agrupa"
+  categories ||--o{ promotions : "aplica a"
+  products ||--o{ promotions : "aplica a"
+  products ||--o{ recipe_items : "receta"
+  supplies ||--o{ recipe_items : "se consume"
+  supplies ||--o{ stock_movements : "ledger"
+  sales ||--|{ sale_items : "detalle"
+  products ||--o{ sale_items : "vendido como"
+  promotions ||--o{ sale_items : "descuento"
+  sales ||--o{ payment_attempts : "pagos"
+  sales ||--o| invoices : "factura"
+
+  users {
+    text id PK
+    text email UK
+    text name
+    text password_hash
+    text role
+    int active
+    int created_at
+  }
+  categories {
+    text id PK
+    text name UK
+    text kind
+    int sort
+    int created_at
+  }
+  products {
+    text id PK
+    text category_id FK
+    text name
+    text description
+    int price_cents
+    text image_url
+    int active
+    int sort
+    int created_at
+  }
+  promotions {
+    text id PK
+    text name
+    text kind
+    int value
+    text scope
+    text product_id FK
+    text category_id FK
+    int starts_at
+    int ends_at
+    int active
+    int show_on_site
+    text image_url
+    int created_at
+  }
+  supplies {
+    text id PK
+    text name UK
+    text unit
+    int stock_qty
+    int min_qty
+    int cost_per_unit_milli_cents
+    int created_at
+  }
+  recipe_items {
+    text product_id PK, FK
+    text supply_id PK, FK
+    int qty
+  }
+  stock_movements {
+    text id PK
+    text supply_id FK
+    text type
+    int qty
+    text ref_type
+    text ref_id
+    text user_id FK
+    text note
+    int created_at
+  }
+  customers {
+    text id PK
+    text doc_type
+    text doc_number
+    text name
+    text email
+    text phone
+    int created_at
+  }
+  sales {
+    text id PK
+    text cashier_id FK
+    text customer_id FK
+    text status
+    int subtotal_cents
+    int discount_cents
+    int tax_cents
+    int total_cents
+    int iva_bps
+    int created_at
+  }
+  sale_items {
+    text id PK
+    text sale_id FK
+    text product_id FK
+    text name
+    int unit_price_cents
+    int qty
+    int discount_cents
+    int line_total_cents
+    text promotion_id FK
+    int created_at
+  }
+  payment_attempts {
+    text id PK
+    text sale_id FK "nullable"
+    text cashier_id FK
+    text method
+    text status
+    int amount_cents
+    int cash_received_cents
+    int change_cents
+    text reference
+    text reason
+    int created_at
+  }
+  invoices {
+    text id PK
+    text sale_id FK, UK
+    int number UK
+    text number_label UK
+    text customer_id FK
+    text status
+    text void_reason
+    int voided_at
+    text voided_by FK
+    int created_at
+  }
+  counters {
+    text name PK
+    int value
+  }
+  settings {
+    text key PK
+    text value
+  }
+```
+
+`counters` y `settings` no tienen relaciones: son tablas de clave-valor (el secuencial de factura y la configuración del negocio, incluida la tasa de IVA).
+
+## Decisiones de diseño
+
+**Dinero en centavos enteros.** Todo importe (`price_cents`, `total_cents`, `change_cents`, descuentos fijos de promociones) es un `INTEGER` en centavos de dólar. No hay floats en ninguna parte, de modo que sumas, descuentos e IVA no acumulan errores de redondeo. Las tasas también son enteras: el IVA se guarda en puntos básicos (`iva_bps = 1500` equivale a 15 %) y los porcentajes de promoción son enteros de 1 a 100. Los `CHECK` de la base impiden importes negativos.
+
+**Cantidades enteras en unidad base.** Los insumos se miden siempre en su unidad mínima (`g`, `ml` o `u`) y las recetas (`recipe_items.qty`) son enteros mayores que cero. Así una bola de helado consume, por ejemplo, 40 ml de leche y 40 g de pulpa, sin fracciones de kilo ni de litro. El costo de cada insumo se guarda por unidad base en milésimas de centavo (`cost_per_unit_milli_cents`), también entero.
+
+**Stock sin deuda y ledger de movimientos.** `supplies.stock_qty` tiene `CHECK (stock_qty >= 0)`: la propia base rechaza cualquier operación que lo deje negativo, por lo que no se puede vender sin existencias. Cada cambio de stock se registra en `stock_movements` con signo (`ingreso` y `anulacion` suman, `venta` resta, `ajuste` es ±) y con referencia a su origen (`ref_type`/`ref_id`). Anular una factura no borra nada: inserta movimientos `anulacion` que devuelven las cantidades, y la suma del ledger siempre coincide con `stock_qty`.
+
+**Snapshot en `sale_items` y `sales`.** Cada línea guarda el nombre y el precio unitario vigentes al vender, y la venta guarda la tasa de IVA aplicada (`iva_bps`). Cambiar después el precio, renombrar un producto o modificar el IVA no altera el historial ni las facturas ya emitidas.
+
+**Intentos de pago (`payment_attempts`).** Cada intento de cobro, aprobado o rechazado, queda registrado con método, monto, referencia (últimos 4 de la tarjeta o número de transferencia) y motivo. `sale_id` es nulo mientras no exista venta, es decir, en los intentos rechazados: un rechazo nunca cierra ni crea la venta, y el cajero puede reintentar con otro método dejando la traza de todos los intentos.
+
+**Numeración de facturas con `counters`.** El número de factura sale de la fila `counters('invoice')`, incrementada de forma atómica dentro de la misma transacción que crea la factura. `invoices.number`, `invoices.number_label` (formato `001-001-000000123`, con establecimiento y punto tomados de `settings`) y `invoices.sale_id` son `UNIQUE`, así que la base garantiza una factura por venta y números sin repetirse; una factura anulada conserva su número y cambia solo de estado.
