@@ -1,0 +1,34 @@
+export type Role = "admin" | "cajero";
+
+export const ACTIONS = [
+  "sell",
+  "invoice:view",
+  "invoice:void",
+  "catalog:view",
+  "catalog:edit",
+  "price:edit",
+  "inventory:view",
+  "inventory:edit",
+  "promo:view",
+  "promo:edit",
+  "dashboard:view",
+  "settings:edit",
+] as const;
+
+export type Action = (typeof ACTIONS)[number];
+
+const CASHIER_ACTIONS: ReadonlySet<Action> = new Set<Action>([
+  "sell",
+  "invoice:view",
+  "catalog:view",
+  "inventory:view",
+  "promo:view",
+  "dashboard:view",
+]);
+
+/** Matriz de permisos. Admin: todo. Cajero: vender y consultar (nunca editar). */
+export function can(role: Role | null | undefined, action: Action): boolean {
+  if (role === "admin") return true;
+  if (role === "cajero") return CASHIER_ACTIONS.has(action);
+  return false;
+}
