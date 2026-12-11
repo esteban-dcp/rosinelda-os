@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "bounce-easing",
+        "value": "var(--e-spring)",
+        "createdAt": "2026-12-11T14:26:18.455Z",
+        "reason": "agente: --e-spring es linear() amortiguado con sobrepaso max 1.7% (brand.css:85), no rebote elastico; no confirmado por el usuario"
+      }
+    ]
+  }
+}

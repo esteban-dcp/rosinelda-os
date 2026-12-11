@@ -42,6 +42,16 @@
   --error-bg: light-dark(#fde6e8, #3c141a);
   --danger-solid: #b3121f; /* botón destructivo con texto blanco */
 
+  /* Chocolate del logo: chorreados, pie de página y sello. Neutro derivado, no forma parte del Vibe Pack. */
+  --cocoa: light-dark(#4a2618, #120a0d);
+  --on-cocoa: #fff3e4;
+  --on-cocoa-muted: #e9cdb8;
+  /* Tintes suaves de marca para fondos y halos (derivados: cambian solos con el Vibe Pack) */
+  --brand-1-soft: color-mix(in srgb, var(--brand-1) 12%, var(--surface));
+  --brand-2-soft: color-mix(in srgb, var(--brand-2) 22%, var(--surface));
+  --brand-3-soft: color-mix(in srgb, var(--brand-3) 30%, var(--surface));
+  --selection: color-mix(in srgb, var(--brand-3) 70%, var(--surface));
+
   /* Radios */
   --r-sm: 0.5rem;
   --r-md: 0.875rem;
@@ -52,16 +62,28 @@
   --sh-1: 0 1px 2px color-mix(in srgb, var(--brand-1) 14%, transparent);
   --sh-2: 0 6px 16px color-mix(in srgb, var(--brand-1) 16%, transparent);
   --sh-3: 0 18px 40px color-mix(in srgb, var(--brand-1) 22%, transparent);
+  /* Sombra de "objeto sobre el mostrador": contacto corto + difusa cálida */
+  --sh-lift: 0 2px 4px color-mix(in srgb, var(--cocoa) 12%, transparent), 0 22px 44px -12px color-mix(in srgb, var(--brand-1) 30%, transparent);
 
   /* Espaciado semántico */
   --space-page: 1rem;
   --space-section: 3rem;
   --tap-min: 2.75rem; /* 44 px: objetivo táctil mínimo */
 
-  /* VIBE-PACK: micro-animación (duración/curva; el componente está en components/brand/motion.tsx) */
-  --motion-duration: 520ms;
-  --motion-ease: cubic-bezier(0.34, 1.56, 0.64, 1);
-  --motion-distance: 14px;
+  /* VIBE-PACK: micro-animación (duración/curva; componentes en components/brand/motion.tsx y vibe-seal.tsx) */
+  --motion-duration: 420ms;
+  --motion-ease: var(--e-spring);
+  --motion-distance: 18px;
+
+  /* Movimiento "cucharada": salidas exponenciales, resortes suaves simulados con linear(). 150–450 ms. */
+  --dur-1: 150ms; /* press, hover de color */
+  --dur-2: 240ms; /* chips, steppers, tooltips */
+  --dur-3: 360ms; /* tarjetas, hojas, diálogos */
+  --dur-4: 450ms; /* llegadas, celebración por pieza */
+  --e-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --e-in: cubic-bezier(0.55, 0, 1, 0.45);
+  --e-spring: linear(0, 0.006, 0.025 2.8%, 0.101 6.1%, 0.539 18.9%, 0.721 25.3%, 0.849 31.5%, 0.937 38.1%, 0.968 41.8%, 0.991 45.7%, 1.006 50.1%, 1.015 55%, 1.017 63.9%, 1.001 85.9%, 1);
+  --e-bouncy: linear(0, 0.009, 0.035 2.1%, 0.141 4.4%, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%, 1.017 19.4%, 1.077, 1.121 24.7%, 1.149 27.4%, 1.159 30.3%, 1.152 33.4%, 1.093 41.4%, 1.051 46.3%, 1.019 51.9%, 1.002 56.8%, 0.991 63.5%, 0.996 81%, 1);
 }
 
 :root[data-theme="light"] { color-scheme: light; }
@@ -76,7 +98,7 @@
   opacity: 1;
   transform: none;
   transition:
-    opacity var(--motion-duration) ease-out,
+    opacity var(--motion-duration) var(--e-out),
     transform var(--motion-duration) var(--motion-ease);
 }
 @media (prefers-reduced-motion: reduce) {
@@ -88,13 +110,22 @@
 }
 
 .vp-skeleton {
-  background: linear-gradient(90deg, var(--surface-2), var(--line), var(--surface-2));
-  background-size: 200% 100%;
-  animation: vp-shimmer 1.4s linear infinite;
+  position: relative;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--brand-1) 6%, var(--surface-2));
 }
-@keyframes vp-shimmer { to { background-position: -200% 0; } }
+/* Brillo teñido de marca que cruza con transform (no anima el fondo). */
+.vp-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--brand-3) 28%, transparent), color-mix(in srgb, var(--surface) 70%, transparent), transparent);
+  animation: vp-shimmer 1.6s var(--e-out) infinite;
+}
+@keyframes vp-shimmer { to { transform: translateX(100%); } }
 @media (prefers-reduced-motion: reduce) {
-  .vp-skeleton { animation: none; }
+  .vp-skeleton::after { animation: none; opacity: 0; }
 }
 
 /* Mapeo a Tailwind 4 */
@@ -124,6 +155,12 @@
   --color-error: var(--error-fg);
   --color-error-bg: var(--error-bg);
   --color-danger: var(--danger-solid);
+  --color-cocoa: var(--cocoa);
+  --color-on-cocoa: var(--on-cocoa);
+  --color-on-cocoa-muted: var(--on-cocoa-muted);
+  --color-brand-1-soft: var(--brand-1-soft);
+  --color-brand-2-soft: var(--brand-2-soft);
+  --color-brand-3-soft: var(--brand-3-soft);
 
   --radius-sm: var(--r-sm);
   --radius-md: var(--r-md);
@@ -132,6 +169,10 @@
   --shadow-1: var(--sh-1);
   --shadow-2: var(--sh-2);
   --shadow-3: var(--sh-3);
+  --shadow-lift: var(--sh-lift);
+  --ease-brand: var(--e-out);
+  --ease-spring: var(--e-spring);
+  --ease-bouncy: var(--e-bouncy);
   --spacing-page: var(--space-page);
   --spacing-section: var(--space-section);
   --spacing-tap: var(--tap-min);

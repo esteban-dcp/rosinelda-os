@@ -46,6 +46,8 @@ const TEXT_PAIRS: [string, string][] = [
   ['warning-fg', 'warning-bg'],
   ['error-fg', 'error-bg'],
   ['error-fg', 'surface'],
+  ['on-cocoa', 'cocoa'], // pie de página y bandas de chocolate
+  ['on-cocoa-muted', 'cocoa'],
 ];
 
 for (const mode of ['light', 'dark'] as const) {

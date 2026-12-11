@@ -5,8 +5,8 @@ export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 export type ButtonSize = 'md' | 'lg';
 
 const VARIANTS: Record<ButtonVariant, string> = {
-  primary: 'bg-primary text-on-primary shadow-1 hover:brightness-110',
-  secondary: 'bg-surface text-ink border border-line-strong hover:bg-surface-2',
+  primary: 'bg-primary text-on-primary shadow-2 hover:brightness-110 hover:shadow-lift',
+  secondary: 'bg-surface text-ink border border-line-strong hover:border-ink hover:bg-surface-2',
   ghost: 'bg-transparent text-primary-text hover:bg-surface-2',
   danger: 'bg-danger text-white shadow-1 hover:brightness-110',
 };
@@ -36,7 +36,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       className={cn(
-        'inline-flex select-none items-center justify-center whitespace-nowrap rounded-md font-semibold transition active:scale-[0.98] focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:pointer-events-none disabled:opacity-60',
+        // press: se hunde al pulsar y vuelve con resorte (motion.css).
+        'press inline-flex select-none items-center justify-center whitespace-nowrap rounded-[0.95rem] font-semibold focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:pointer-events-none disabled:opacity-60',
         VARIANTS[variant],
         SIZES[size],
         className,

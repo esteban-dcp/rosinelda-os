@@ -1,0 +1,327 @@
+/*
+ * Movimiento de Rosinelda OS ("cucharada"): solo transform y opacity, 150–450 ms,
+ * salidas exponenciales y resortes suaves (tokens --e-* y --dur-* en brand.css).
+ * Todo tiene equivalente estático con prefers-reduced-motion (al final del archivo).
+ */
+
+/* ---------- Pulsación táctil: se hunde rápido, vuelve con resorte ---------- */
+.press {
+  transition:
+    transform var(--dur-3) var(--e-spring),
+    translate var(--dur-3) var(--e-spring),
+    scale var(--dur-3) var(--e-spring),
+    background-color var(--dur-1) ease-out,
+    color var(--dur-1) ease-out,
+    border-color var(--dur-1) ease-out,
+    box-shadow var(--dur-2) ease-out,
+    opacity var(--dur-1) ease-out;
+}
+.press:active:not(:disabled) {
+  transform: scale(0.96);
+  transition-duration: 90ms;
+  transition-timing-function: ease-out;
+}
+
+/* ---------- Brillo de "Cobrar": cruza una vez al pasar el cursor o enfocar (no en bucle) ---------- */
+.vp-sheen {
+  position: relative;
+  overflow: hidden;
+}
+.vp-sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--on-primary) 38%, transparent) 50%, transparent 70%);
+  transform: translateX(-120%);
+}
+.vp-sheen:not(:disabled):hover::after,
+.vp-sheen:focus-visible::after {
+  transform: translateX(120%);
+  transition: transform var(--dur-4) var(--e-out);
+}
+
+/* ---------- Diálogos: suben y se asientan; en celular, hoja inferior ---------- */
+dialog.vp-dialog {
+  opacity: 0;
+  transform: translateY(16px) scale(0.98);
+  transition:
+    opacity var(--dur-2) var(--e-out),
+    transform var(--dur-3) var(--e-spring),
+    overlay var(--dur-2) allow-discrete,
+    display var(--dur-2) allow-discrete;
+}
+dialog.vp-dialog[open] {
+  opacity: 1;
+  transform: none;
+}
+@starting-style {
+  dialog.vp-dialog[open] {
+    opacity: 0;
+    transform: translateY(16px) scale(0.98);
+  }
+}
+dialog.vp-dialog::backdrop {
+  background: color-mix(in srgb, var(--cocoa) 55%, transparent);
+  opacity: 0;
+  transition:
+    opacity var(--dur-2) ease-out,
+    overlay var(--dur-2) allow-discrete,
+    display var(--dur-2) allow-discrete;
+}
+dialog.vp-dialog[open]::backdrop {
+  opacity: 1;
+}
+@starting-style {
+  dialog.vp-dialog[open]::backdrop {
+    opacity: 0;
+  }
+}
+@media (max-width: 639px) {
+  dialog.vp-dialog.vp-sheet {
+    transform: translateY(100%);
+  }
+  dialog.vp-dialog.vp-sheet[open] {
+    transform: none;
+  }
+  @starting-style {
+    dialog.vp-dialog.vp-sheet[open] {
+      transform: translateY(100%);
+    }
+  }
+}
+
+/* ---------- Golpes de feedback (se reinician cambiando la key del elemento) ---------- */
+@keyframes vp-pop {
+  0% { transform: scale(0.6); opacity: 0.4; }
+  100% { transform: scale(1); opacity: 1; }
+}
+.vp-pop {
+  animation: vp-pop var(--dur-4) var(--e-bouncy) both;
+}
+@keyframes vp-bump {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.22) rotate(-6deg); }
+  100% { transform: scale(1); }
+}
+.vp-bump {
+  animation: vp-bump var(--dur-4) var(--e-spring);
+}
+@keyframes vp-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-7px); }
+  40% { transform: translateX(6px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(2px); }
+}
+.vp-shake {
+  animation: vp-shake 380ms var(--e-out);
+}
+@keyframes vp-rise {
+  from { transform: translateY(10px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+.vp-rise {
+  animation: vp-rise var(--dur-3) var(--e-out) both;
+}
+@keyframes vp-digit-in {
+  from { transform: translateY(0.45em); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+.vp-digit-in {
+  display: inline-block;
+  animation: vp-digit-in var(--dur-2) var(--e-out) both;
+}
+
+/* ---------- Cifras que cuentan al aparecer: con JS, ocultas hasta que AnimatedNumber toma el control ---------- */
+@media (scripting: enabled) {
+  .vp-count:not([data-live]) {
+    opacity: 0;
+  }
+}
+
+/* ---------- Barras que crecen al aparecer (escala, no ancho) ---------- */
+@keyframes vp-grow-x {
+  from { transform: scaleX(0); }
+}
+@keyframes vp-grow-y {
+  from { transform: scaleY(0); }
+}
+.vp-grow-x {
+  transform-origin: left center;
+  animation: vp-grow-x var(--dur-4) var(--e-out) both;
+  animation-delay: calc(var(--i, 0) * 55ms);
+}
+.vp-grow-y {
+  transform-box: fill-box;
+  transform-origin: bottom;
+  animation: vp-grow-y var(--dur-4) var(--e-out) both;
+  animation-delay: calc(var(--i, 0) * 18ms);
+}
+
+/* ---------- Entrada del titular: palabra por palabra (una sola vez) ---------- */
+@keyframes vp-word {
+  from { opacity: 0; transform: translateY(0.35em) rotate(2deg); }
+  to { opacity: 1; transform: none; }
+}
+.vp-word {
+  display: inline-block;
+  animation: vp-word var(--dur-4) var(--e-out) both;
+  animation-delay: calc(var(--i, 0) * 70ms + 60ms);
+}
+p.vp-word, div.vp-word { display: block; }
+div.vp-word.flex { display: flex; }
+/* Gotas del subrayado: caen una vez tras el titular */
+@keyframes vp-drip-once {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+.vp-drip-once .dr {
+  transform-box: fill-box;
+  transform-origin: top;
+  animation: vp-drip-once var(--dur-4) var(--e-spring) both;
+  animation-delay: calc(var(--d, 0) * 90ms + 520ms);
+}
+
+/* ---------- Sello del Vibe Pack: media vuelta extra al pasar el cursor ---------- */
+.vp-seal-ring {
+  transition: transform var(--dur-4) var(--e-spring);
+}
+.vp-seal:hover .vp-seal-ring {
+  transform: rotate(-40deg);
+}
+
+/* ---------- Indicador deslizante de pestañas/chips ---------- */
+.vp-indicator {
+  transition:
+    transform var(--dur-3) var(--e-spring),
+    opacity var(--dur-1) ease-out;
+}
+
+/* ---------- Scroll-driven (Chrome/Safari recientes); sin soporte queda estático ---------- */
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    /* Sello que gira con el desplazamiento */
+    .sd-spin {
+      animation: sd-spin linear both;
+      animation-timeline: scroll(root block);
+    }
+    @keyframes sd-spin {
+      to { transform: rotate(var(--spin, 300deg)); }
+    }
+    /* Parallax ligero: cada pieza con su --depth */
+    .sd-parallax {
+      animation: sd-parallax linear both;
+      animation-timeline: view();
+      animation-range: cover;
+    }
+    @keyframes sd-parallax {
+      from { transform: translateY(calc(var(--depth, 40px) * 1)) rotate(var(--rot-from, 0deg)); }
+      to { transform: translateY(calc(var(--depth, 40px) * -1)) rotate(var(--rot-to, 0deg)); }
+    }
+    /* Cinta de sabores: avanza con el scroll, no en bucle */
+    .sd-marquee {
+      animation: sd-marquee linear both;
+      animation-timeline: view();
+      animation-range: cover;
+    }
+    @keyframes sd-marquee {
+      from { transform: translateX(0); }
+      to { transform: translateX(var(--marquee-shift, -30%)); }
+    }
+    /* Gotas del chorreado: se alargan al entrar en pantalla */
+    .sd-drip {
+      transform-box: fill-box;
+      transform-origin: top;
+      animation: sd-drip linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 30%;
+    }
+    @keyframes sd-drip {
+      from { transform: scaleY(0.3); }
+      to { transform: scaleY(1); }
+    }
+    /* Cabecera que se compacta */
+    .sd-header-bg {
+      animation: sd-fade-in linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0 120px;
+    }
+    @keyframes sd-fade-in {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    .sd-header-logo {
+      animation: sd-shrink linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0 120px;
+    }
+    @keyframes sd-shrink {
+      to { transform: scale(0.78); }
+    }
+  }
+}
+@supports not (animation-timeline: scroll()) {
+  .sd-header-bg { opacity: 1; }
+}
+
+/* ---------- View Transitions (React <ViewTransition> y document.startViewTransition) ---------- */
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-old(.vt-page) {
+  animation: vt-out var(--dur-1) var(--e-in) both;
+}
+::view-transition-new(.vt-page) {
+  animation: vt-in var(--dur-3) var(--e-out) 90ms both;
+}
+::view-transition-old(menu-panel) {
+  animation: vt-out var(--dur-1) var(--e-in) both;
+}
+::view-transition-new(menu-panel) {
+  animation: vt-in var(--dur-3) var(--e-out) 80ms both;
+}
+::view-transition-group(menu-panel) {
+  animation-duration: var(--dur-3);
+}
+@keyframes vt-out {
+  to { opacity: 0; transform: translateY(-6px); }
+}
+@keyframes vt-in {
+  from { opacity: 0; transform: translateY(12px); }
+}
+
+/* ---------- Movimiento reducido: todo queda en su estado final ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .press,
+  .vp-indicator,
+  .vp-seal-ring,
+  dialog.vp-dialog,
+  dialog.vp-dialog::backdrop {
+    transition-duration: 0s !important;
+  }
+  .press:active:not(:disabled),
+  .vp-seal:hover .vp-seal-ring {
+    transform: none;
+  }
+  .vp-sheen::after {
+    display: none;
+  }
+  .vp-word,
+  .vp-drip-once .dr,
+  .vp-pop,
+  .vp-bump,
+  .vp-shake,
+  .vp-rise,
+  .vp-digit-in,
+  .vp-grow-x,
+  .vp-grow-y {
+    animation: none !important;
+  }
+  ::view-transition-old(*),
+  ::view-transition-new(*),
+  ::view-transition-group(*) {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+  }
+}

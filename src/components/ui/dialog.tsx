@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { cn } from './cn';
+import { CloseIcon } from './icons';
 
 interface DialogProps {
   open: boolean;
@@ -10,13 +11,15 @@ interface DialogProps {
   onClose?: () => void;
   children: ReactNode;
   className?: string;
+  /** En celular se muestra como hoja inferior que sube (pedido del POS). */
+  sheet?: boolean;
 }
 
 /**
  * Modal sobre <dialog> nativo: showModal() hace el resto inerte, atrapa Tab,
  * cierra con Esc y devuelve el foco al disparador al cerrar.
  */
-export function Dialog({ open, title, description, onClose, children, className }: DialogProps) {
+export function Dialog({ open, title, description, onClose, children, className, sheet = false }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const uid = useId();
 
@@ -42,7 +45,9 @@ export function Dialog({ open, title, description, onClose, children, className 
         if (e.target === e.currentTarget) onClose?.();
       }}
       className={cn(
-        'm-auto w-[calc(100vw-2rem)] max-w-lg rounded-lg bg-surface p-0 text-ink shadow-3 backdrop:bg-ink/50',
+        // vp-dialog: entra/sale con @starting-style (motion.css); fondo de chocolate translúcido.
+        'vp-dialog m-auto w-[calc(100vw-2rem)] max-w-lg rounded-[1.75rem] bg-surface p-0 text-ink shadow-3',
+        sheet && 'vp-sheet',
         className,
       )}
     >
@@ -56,9 +61,9 @@ export function Dialog({ open, title, description, onClose, children, className 
               type="button"
               onClick={onClose}
               aria-label="Cerrar"
-              className="-mr-2 -mt-1 inline-flex size-11 items-center justify-center rounded-md text-2xl text-muted hover:bg-surface-2 focus-visible:outline-3 focus-visible:outline-focus"
+              className="press -mr-2 -mt-1 inline-flex size-11 items-center justify-center rounded-full text-muted hover:bg-surface-2 hover:text-ink focus-visible:outline-3 focus-visible:outline-focus"
             >
-              <span aria-hidden>×</span>
+              <CloseIcon />
             </button>
           )}
         </div>

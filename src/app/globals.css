@@ -1,16 +1,33 @@
 @import "tailwindcss";
 @import "../styles/brand.css";
+@import "../styles/motion.css";
 
 body {
   background: var(--surface);
   color: var(--ink);
   font-family: var(--font-sans);
+  caret-color: var(--primary-text);
 }
 
+/* Fraunces con los ejes "SOFT" y "WONK": letra blanda, como crema recién servida. */
 h1,
 h2,
-h3 {
+h3,
+.font-display {
   font-family: var(--font-display);
+  font-variation-settings: "SOFT" 100, "WONK" 1;
+  font-optical-sizing: auto;
+}
+
+/* Superficies del navegador también con la marca */
+::selection {
+  background: var(--selection);
+  color: var(--ink);
+}
+html {
+  scroll-padding-top: 6.5rem; /* cabecera sticky */
+  scrollbar-color: color-mix(in srgb, var(--brand-1) 45%, var(--line)) transparent;
+  -webkit-tap-highlight-color: transparent;
 }
 
 :focus-visible {
@@ -24,6 +41,20 @@ h3 {
   }
 }
 
-html {
-  scroll-padding-top: 7.5rem; /* cabecera sticky */
+/* Números con columnas fijas donde importa (precios, totales, tablas) */
+.tabular-nums,
+[data-num] {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* Cupón de promoción: muescas laterales a la altura de la línea punteada */
+.vp-ticket {
+  --notch: 8.25rem;
+  border-radius: 1.25rem;
+  -webkit-mask:
+    radial-gradient(circle 13px at 0 var(--notch), #0000 97%, #000) left / 51% 100% no-repeat,
+    radial-gradient(circle 13px at 100% var(--notch), #0000 97%, #000) right / 51% 100% no-repeat;
+  mask:
+    radial-gradient(circle 13px at 0 var(--notch), #0000 97%, #000) left / 51% 100% no-repeat,
+    radial-gradient(circle 13px at 100% var(--notch), #0000 97%, #000) right / 51% 100% no-repeat;
 }
