@@ -10,10 +10,10 @@ el original, que conserva el detalle real.
 
 ## Pipeline (`scripts/enhance-photos.ts`)
 1. Original -> `rotate()` -> Lanczos3 a: tarjeta 1280 px, hero 2400 px, portada 2400, artes 1400 (lado máx. 2400).
-2. Unsharp suave: `sharpen({ sigma: 0.9, m1: 1, m2: 0.6 })` (sin halos visibles).
+2. Unsharp suave: `sharpen({ sigma: 1.1, m1: 1.5, m2: 0.9 })` (sin halos visibles).
 3. WebP calidad 86, effort 6; si pesa más de 350 KB baja la calidad (mín. 74) y luego el tamaño.
 4. Sin recorte (se conserva la relación de aspecto). Sin retoque de color: las fotos no están apagadas.
-5. Nombres nuevos `-hd` (`products/<slug>-card-hd.webp`, `-hero-hd.webp`, `site/<clave>-<ancho>-hd.webp`); no pisa los blobs viejos.
+5. Nombres nuevos `-hd2` (`products/<slug>-card-hd.webp`, `-hero-hd.webp`, `site/<clave>-<ancho>-hd.webp`); no pisa los blobs viejos.
 
 IA opcional: si `REALESRGAN_DIR` apunta a la release de [xinntao/Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0)
 (`realesrgan-ncnn-vulkan-20220424-ubuntu.zip`, licencia BSD-3, modelo `realesrgan-x4plus`, teselas de 256, GPU por Vulkan),

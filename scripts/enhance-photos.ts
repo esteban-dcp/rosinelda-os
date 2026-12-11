@@ -29,7 +29,7 @@ const QUALITY = 86;
 const MIN_QUALITY = 74;
 const MAX_BYTES = 350 * 1024;
 const MAX_SIDE = 2400;
-const SHARPEN = { sigma: 0.9, m1: 1, m2: 0.6, x1: 2, y2: 10, y3: 20 } as const;
+const SHARPEN = { sigma: 1.1, m1: 1.5, m2: 0.9, x1: 2, y2: 10, y3: 20 } as const;
 
 sharp.cache(false);
 sharp.concurrency(1);
@@ -60,8 +60,8 @@ function items(): Item[] {
       src: join(PRODUCTS_DIR, folder, pick.file),
       alt: pick.alt,
       targets: [
-        { name: "card", width: 1280, path: `products/${slug}-card-hd.webp` },
-        { name: "hero", width: 2400, path: `products/${slug}-hero-hd.webp` },
+        { name: "card", width: 1280, path: `products/${slug}-card-hd2.webp` },
+        { name: "hero", width: 2400, path: `products/${slug}-hero-hd2.webp` },
       ],
     });
   }
@@ -72,7 +72,7 @@ function items(): Item[] {
       kind: "site",
       src: s.src,
       alt: manifest.site[s.key].alt,
-      targets: [{ name: "site", width: s.width, path: `site/${s.key}-${s.width}-hd.webp` }],
+      targets: [{ name: "site", width: s.width, path: `site/${s.key}-${s.width}-hd2.webp` }],
     });
   }
   return out;
