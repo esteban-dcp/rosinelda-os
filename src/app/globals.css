@@ -17,3 +17,13 @@ h3 {
   outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+html {
+  scroll-padding-top: 7.5rem; /* cabecera sticky */
+}

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Fraunces, Source_Sans_3 } from "next/font/google";
 import "./globals.css";
+import { siteUrl } from "@/lib/site-url";
 
 // Sustitutas de Harrington (display) y Myriad Pro (texto), que son propietarias.
 const fraunces = Fraunces({
@@ -14,6 +15,7 @@ const sourceSans = Source_Sans_3({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(siteUrl()),
   title: "La Rosinelda",
   description: "Heladería artesanal desde 1988 · Ibarra",
 };
