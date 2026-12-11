@@ -15,6 +15,8 @@ function buildId(): string {
 
 const nextConfig: NextConfig = {
   images: {
+    // 85 para fotos de producto/arte (el valor por defecto, 75, re-comprimía de más las fotos ya optimizadas).
+    qualities: [75, 85],
     // Fotos de producto y artes del sitio viven en Vercel Blob (acceso público).
     remotePatterns: [
       { protocol: "https", hostname: "public.blob.vercel-storage.com" },
