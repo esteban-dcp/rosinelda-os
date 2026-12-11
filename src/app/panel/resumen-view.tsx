@@ -1,11 +1,211 @@
-import { EmptyState } from "@/components/ui/feedback";
+import Link from "next/link";
+import { Suspense, type ReactNode } from "react";
+import { EmptyState, ErrorState } from "@/components/ui/feedback";
+import { formatCents } from "@/components/ui/format";
+import { Skeleton } from "@/components/ui/skeleton";
+import { db } from "@/lib/db/client";
+import { getDashboard, guayaquilDay, PRESETS, PRESET_LABEL, presetRange, type Preset } from "@/lib/services/dashboard";
+import { HourlyChart, METHOD_LABEL, PaymentChart, TopProductsChart } from "./resumen-charts";
 
-/** Contenido principal del resumen (otro agente reemplazará este componente). */
-export function ResumenView() {
+const dateFmt = new Intl.DateTimeFormat("es-EC", { timeZone: "America/Guayaquil", day: "numeric", month: "short", year: "numeric" });
+const timeFmt = new Intl.DateTimeFormat("es-EC", { timeZone: "America/Guayaquil", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+
+const card = "rounded-lg border border-line bg-surface p-4 shadow-1";
+const linkCls = "font-semibold text-primary-text underline";
+
+export function ResumenView({ preset, nowMs }: { preset: Preset; nowMs: number }) {
   return (
     <>
-      <h1 className="mb-4 text-2xl font-bold">Resumen</h1>
-      <EmptyState title="En construcción" description="Esta sección estará disponible pronto." />
+      <h1 className="mb-1 text-2xl font-bold">Resumen</h1>
+      <p className="mb-4 text-sm text-muted">Cifras calculadas sobre las ventas registradas (hora de Guayaquil).</p>
+      <PeriodForm preset={preset} />
+      <Suspense key={preset} fallback={<DashSkeleton />}>
+        <Dashboard preset={preset} nowMs={nowMs} />
+      </Suspense>
     </>
+  );
+}
+
+function PeriodForm({ preset }: { preset: Preset }) {
+  return (
+    <form method="get" aria-label="Periodo del resumen" className="mb-5 flex flex-wrap items-end gap-3">
+      <fieldset className="min-w-0">
+        <legend className="mb-1.5 text-sm font-semibold">Periodo</legend>
+        <div className="flex flex-wrap gap-2">
+          {PRESETS.map((p) => (
+            <label
+              key={p}
+              className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-line-strong bg-surface px-3 font-semibold has-[:checked]:border-primary has-[:checked]:bg-surface-2 has-[:checked]:ring-2 has-[:checked]:ring-primary has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus"
+            >
+              <input type="radio" name="periodo" value={p} defaultChecked={p === preset} className="size-4 accent-[var(--primary-strong)]" />
+              {PRESET_LABEL[p]}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <button
+        type="submit"
+        className="inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-4 font-semibold text-on-primary shadow-1 hover:brightness-110 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus"
+      >
+        Actualizar
+      </button>
+    </form>
+  );
+}
+
+function DashSkeleton() {
+  return (
+    <div role="status" aria-label="Cargando resumen" className="flex flex-col gap-4">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {Array.from({ length: 4 }, (_, i) => (
+          <Skeleton key={i} className="h-28 w-full" />
+        ))}
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Skeleton className="h-64 w-full" />
+        <Skeleton className="h-64 w-full" />
+      </div>
+    </div>
+  );
+}
+
+function Section({ title, children, className }: { title: string; children: ReactNode; className?: string }) {
+  return (
+    <section className={`${card} ${className ?? ""}`}>
+      <h2 className="mb-3 font-display text-lg font-semibold">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function Kpi({ label, value, children }: { label: string; value: string; children?: ReactNode }) {
+  return (
+    <div className={card}>
+      <p className="text-sm font-semibold text-muted">{label}</p>
+      <p className="mt-1 font-display text-3xl font-bold tabular-nums">{value}</p>
+      {children && <div className="mt-2 text-sm text-muted">{children}</div>}
+    </div>
+  );
+}
+
+async function Dashboard({ preset, nowMs }: { preset: Preset; nowMs: number }) {
+  const range = presetRange(preset, nowMs);
+  let d;
+  try {
+    d = await getDashboard({ db }, range);
+  } catch (e) {
+    console.error("resumen falló", e);
+    return <ErrorState title="No pudimos cargar el resumen" description="Pulsa Actualizar o inténtalo de nuevo en unos segundos." />;
+  }
+
+  const first = guayaquilDay(range.from);
+  const last = guayaquilDay(range.to - 1);
+  const rangeText = first === last ? dateFmt.format(range.from) : `${dateFmt.format(range.from)} al ${dateFmt.format(range.to - 1)}`;
+  const empty = d.sales.count === 0 && d.voided.count === 0;
+  const s = d.sales;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-semibold" aria-live="polite">{PRESET_LABEL[preset]} · {rangeText}</p>
+        {d.consistent ? (
+          <p className="rounded-pill bg-success-bg px-3 py-1 text-sm font-semibold text-success">
+            <span aria-hidden>✓ </span>Las cifras coinciden con las ventas registradas
+          </p>
+        ) : (
+          <p role="alert" className="rounded-pill bg-warning-bg px-3 py-1 text-sm font-semibold text-warning">
+            <span aria-hidden>! </span>Las formas de pago no cuadran con el total de ventas; revisa los pagos.
+          </p>
+        )}
+      </div>
+
+      {empty ? (
+        <EmptyState
+          title="Aún no hay ventas en este periodo"
+          description="Cuando cobres una venta, sus cifras aparecerán aquí."
+          action={<Link href="/panel/pos" className={linkCls}>Ir al punto de venta</Link>}
+        />
+      ) : (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <Kpi label="Ventas completadas" value={String(s.count)} />
+            <Kpi label="Ingresos (total con IVA)" value={formatCents(s.totalCents)}>
+              <dl className="grid grid-cols-[1fr_auto] gap-x-3 tabular-nums">
+                <dt>Subtotal</dt><dd className="text-right">{formatCents(s.subtotalCents)}</dd>
+                <dt>Descuentos</dt><dd className="text-right">−{formatCents(s.discountCents)}</dd>
+                <dt>IVA</dt><dd className="text-right">{formatCents(s.taxCents)}</dd>
+              </dl>
+            </Kpi>
+            <Kpi label="Ticket promedio" value={formatCents(s.avgTicketCents)} />
+            <Kpi label="Ventas anuladas" value={String(d.voided.count)}>
+              {d.voided.count > 0 ? `${formatCents(d.voided.totalCents)} · no incluidas en las cifras` : "Ninguna en el periodo"}
+            </Kpi>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Section title="Más vendidos">
+              {d.topProducts.length ? <TopProductsChart rows={d.topProducts} /> : <p className="text-muted">Sin ventas de productos.</p>}
+            </Section>
+            <Section title="Forma de pago">
+              {s.totalCents > 0 ? (
+                <PaymentChart rows={d.byPayment} total={s.totalCents} />
+              ) : (
+                <p className="text-muted">Sin ingresos en el periodo.</p>
+              )}
+            </Section>
+          </div>
+
+          <Section title="Ventas por hora">
+            <HourlyChart rows={d.byHour} />
+          </Section>
+        </>
+      )}
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Section title="Stock bajo">
+          {d.lowStock.length === 0 ? (
+            <p className="text-muted">Todos los insumos están por encima de su mínimo.</p>
+          ) : (
+            <ul className="flex flex-col divide-y divide-line">
+              {d.lowStock.map((i) => (
+                <li key={i.id} className="flex items-center justify-between gap-3 py-2">
+                  <span className="min-w-0 truncate font-semibold">{i.name}</span>
+                  <span className="shrink-0 text-sm tabular-nums">
+                    {i.stockQty} {i.unit}
+                    {i.minQty > 0 && <span className="text-muted"> / mín. {i.minQty}</span>}{" "}
+                    <span className={`rounded-pill px-2 py-0.5 font-semibold ${i.outOfStock ? "bg-error-bg text-error" : "bg-warning-bg text-warning"}`}>
+                      {i.outOfStock ? "Agotado" : "Bajo"}
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-3">
+            <Link href="/panel/inventario" className={linkCls}>Ver inventario</Link>
+          </p>
+        </Section>
+
+        <Section title="Últimas ventas">
+          {d.recentSales.length === 0 ? (
+            <p className="text-muted">Sin ventas en el periodo.</p>
+          ) : (
+            <ul className="flex flex-col divide-y divide-line">
+              {d.recentSales.map((r) => (
+                <li key={r.saleId}>
+                  <Link href={`/panel/facturas/${r.invoiceId}`} className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 py-2 hover:bg-surface-2">
+                    <span className="font-mono font-semibold text-primary-text underline">{r.numberLabel}</span>
+                    <span className="font-bold tabular-nums">{formatCents(r.totalCents)}</span>
+                    <span className="w-full text-sm text-muted">
+                      {timeFmt.format(r.createdAt)} · {r.method ? METHOD_LABEL[r.method] : "—"}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
+      </div>
+    </div>
   );
 }
