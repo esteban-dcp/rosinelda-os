@@ -1,0 +1,22 @@
+// Añade a la BD de .env.local las claves de ajustes que falten (no pisa las existentes).
+// Uso: pnpm tsx scripts/ensure-settings.ts
+import "./env";
+
+const REQUIRED: Record<string, string> = {
+  business_ruc: "1790000000001",
+  business_legal_name: "Rosinelda Heladería S.A. (demostración)",
+};
+
+async function main() {
+  const { client } = await import("../src/lib/db/client");
+  for (const [key, value] of Object.entries(REQUIRED)) {
+    const r = await client.execute({ sql: "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", args: [key, value] });
+    console.log(`${key}: ${r.rowsAffected ? "insertada" : "ya existía"}`);
+  }
+  client.close();
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

@@ -1,5 +1,5 @@
 /** Consultas de facturas para listar, ver el detalle e imprimir. Solo lectura. */
-import { and, count, desc, eq, gte, lte, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, lte, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "@/lib/db/client";
 import {
   customers,
@@ -7,6 +7,7 @@ import {
   paymentAttempts,
   saleItems,
   sales,
+  settings,
   users,
 } from "@/lib/db/schema";
 
@@ -18,6 +19,8 @@ export type ListInvoicesParams = {
   /** Epoch ms inclusivo sobre la fecha de emisión. */
   to?: number;
   status?: "emitida" | "anulada";
+  /** Texto libre: coincide con número de factura, nombre o documento del cliente. */
+  q?: string;
   limit: number;
   offset: number;
 };
@@ -30,6 +33,8 @@ export type InvoiceListRow = {
   status: "emitida" | "anulada";
   createdAt: number;
   customerName: string;
+  customerDoc: string;
+  paymentMethod: "efectivo" | "tarjeta" | "transferencia" | null;
   totalCents: number;
 };
 
@@ -44,6 +49,17 @@ export async function listInvoices(
   if (params.from !== undefined) conds.push(gte(invoices.createdAt, params.from));
   if (params.to !== undefined) conds.push(lte(invoices.createdAt, params.to));
   if (params.status) conds.push(eq(invoices.status, params.status));
+  const q = params.q?.trim().slice(0, 100);
+  if (q) {
+    const pat = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+    conds.push(
+      or(
+        sql`${invoices.numberLabel} LIKE ${pat} ESCAPE '\\'`,
+        sql`${customers.name} LIKE ${pat} ESCAPE '\\'`,
+        sql`${customers.docNumber} LIKE ${pat} ESCAPE '\\'`,
+      )!,
+    );
+  }
   const where = conds.length ? and(...conds) : undefined;
 
   const limit = Math.min(Math.max(Math.trunc(params.limit) || 1, 1), MAX_LIST_LIMIT);
@@ -58,6 +74,8 @@ export async function listInvoices(
       status: invoices.status,
       createdAt: invoices.createdAt,
       customerName: customers.name,
+      customerDoc: customers.docNumber,
+      paymentMethod: sql<InvoiceListRow["paymentMethod"]>`(SELECT ${paymentAttempts.method} FROM ${paymentAttempts} WHERE ${paymentAttempts.saleId} = ${invoices.saleId} AND ${paymentAttempts.status} = 'aprobado' ORDER BY ${paymentAttempts.createdAt} LIMIT 1)`,
       totalCents: sales.totalCents,
     })
     .from(invoices)
@@ -68,7 +86,11 @@ export async function listInvoices(
     .limit(limit)
     .offset(offset);
 
-  const [{ total }] = await deps.db.select({ total: count() }).from(invoices).where(where);
+  const [{ total }] = await deps.db
+    .select({ total: count() })
+    .from(invoices)
+    .innerJoin(customers, eq(customers.id, invoices.customerId))
+    .where(where);
   return { rows, total };
 }
 
@@ -111,4 +133,25 @@ export async function getInvoiceDetail(deps: Deps, id: string) {
       ivaBps: sale.ivaBps,
     },
   };
+}
+
+const ISSUER_KEYS = ["business_legal_name", "business_name", "business_ruc", "address", "phone"] as const;
+
+/** Datos del emisor (ficticios) para el encabezado de la factura; nunca públicos. */
+export async function getIssuerInfo(deps: Deps) {
+  const rows = await deps.db.select().from(settings).where(inArray(settings.key, [...ISSUER_KEYS]));
+  const get = (k: (typeof ISSUER_KEYS)[number]) => rows.find((r) => r.key === k)?.value ?? "";
+  return {
+    legalName: get("business_legal_name") || get("business_name") || "La Rosinelda",
+    ruc: get("business_ruc"),
+    address: get("address"),
+    phone: get("phone"),
+  };
+}
+
+/** Nombre del usuario que anuló la factura (null si no hay). */
+export async function getUserName(deps: Deps, userId: string | null): Promise<string | null> {
+  if (!userId) return null;
+  const [u] = await deps.db.select({ name: users.name }).from(users).where(eq(users.id, userId));
+  return u?.name ?? null;
 }

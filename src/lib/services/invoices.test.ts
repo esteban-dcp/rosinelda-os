@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "@/lib/db/client";
-import { getInvoiceDetail, listInvoices } from "./invoices";
+import { getInvoiceDetail, getIssuerInfo, listInvoices } from "./invoices";
 import { createSale, voidInvoice } from "./sales";
 import { createTestDb, IDS, resetFixtures } from "./test-fixtures";
 
@@ -80,5 +80,42 @@ describe("listInvoices", () => {
     const range = await listInvoices({ db }, { from: a.invoice.createdAt, to: a.invoice.createdAt, limit: 10, offset: 0 });
     expect(range.rows.map((r) => r.id)).toEqual([a.invoice.id]);
     expect(range.total).toBe(1);
+  });
+
+  it("busca por número, cliente o documento y devuelve forma de pago", async () => {
+    await sell(IDS.agua, 1);
+    const r2 = await createSale(deps(), {
+      cashierId: IDS.cashier,
+      customerId: IDS.cliente,
+      lines: [{ productId: IDS.agua, qty: 1 }],
+      payment: { method: "tarjeta", last4: "4242" },
+    });
+    if (!r2.ok) throw new Error("debía aprobarse");
+    const p = { limit: 10, offset: 0 };
+
+    const byNumber = await listInvoices({ db }, { ...p, q: "000000002" });
+    expect(byNumber.rows.map((r) => r.number)).toEqual([2]);
+    expect(byNumber.rows[0]).toMatchObject({ paymentMethod: "tarjeta", customerDoc: "1000000001" });
+
+    expect((await listInvoices({ db }, { ...p, q: "prueba" })).total).toBe(1);
+    expect((await listInvoices({ db }, { ...p, q: "1000000001" })).rows.map((r) => r.number)).toEqual([2]);
+    expect((await listInvoices({ db }, { ...p, q: "consumidor" })).rows.map((r) => r.number)).toEqual([1]);
+    expect((await listInvoices({ db }, { ...p, q: "  " })).total).toBe(2);
+    // Los comodines de LIKE se tratan como texto literal.
+    expect((await listInvoices({ db }, { ...p, q: "%" })).total).toBe(0);
+    expect((await listInvoices({ db }, { ...p, q: "_" })).total).toBe(0);
+    // Combina con el filtro de estado.
+    expect((await listInvoices({ db }, { ...p, q: "prueba", status: "anulada" })).total).toBe(0);
+  });
+});
+
+describe("getIssuerInfo", () => {
+  it("lee los datos del emisor desde settings", async () => {
+    await db.insert((await import("@/lib/db/schema")).settings).values([
+      { key: "business_ruc", value: "1790000000001" },
+      { key: "business_legal_name", value: "Rosi S.A." },
+      { key: "phone", value: "123" },
+    ]);
+    expect(await getIssuerInfo({ db })).toEqual({ legalName: "Rosi S.A.", ruc: "1790000000001", address: "", phone: "123" });
   });
 });

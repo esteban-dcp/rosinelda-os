@@ -174,6 +174,9 @@ const PRODUCTS: ProductSeed[] = [
 const SETTINGS: Record<string, string> = {
   iva_bps: "1500",
   business_name: "Rosinelda Heladería · Frutería · Cafetería",
+  // Datos ficticios del emisor para los comprobantes de demostración (no públicos).
+  business_ruc: "1790000000001",
+  business_legal_name: "Rosinelda Heladería S.A. (demostración)",
   address: "Bartolomé García 345 y Av. Teodoro Gómez de la Torre, Ibarra",
   phone: "(06) 264-0108",
   email: "artisanrosinelda@gmail.com",
