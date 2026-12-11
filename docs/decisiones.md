@@ -17,3 +17,15 @@
 - Anular repone stock igual; la venta y la factura anulada conservan el descuento.
 - Por línea no se distingue promoción de manual en `sale_items`; el desglose vive en `sales` (`discount_cents - manual_discount_cents` = promociones). Si se necesitara por línea, habría que añadir una columna.
 - Cambiar `discount_max_bps` solo afecta a ventas nuevas; las ventas guardadas no se reevalúan.
+
+## ADR-002: Armador de helados en el POS
+
+**Contexto.** El Anexo de las bases sugiere armar un helado paso a paso. El catálogo ya vende conos "sin bolas; elige tus sabores", sabores por bola y toppings como productos separados, cada uno con su receta.
+
+**Decisión.**
+- Asistente "Armar helado" (base → sabores → toppings → resumen) sobre `ui/dialog` (hoja inferior en celular). Lógica pura en `src/app/panel/pos/builder-core.ts` con pruebas de oráculo al centavo.
+- Un helado armado NO es un producto nuevo: se agrega como **una línea de carrito por componente** (base, cada sabor × bolas, cada topping × porciones) con `addToCart`. Así el stock baja por receta, las promociones aplican y `createSale`/las acciones no cambian.
+- Bases: productos de categoría `cono` y copas (`copa`) cuya descripción diga que los sabores se eligen ("elige tus sabores", "sin bolas"). Topes de bolas en `SCOOP_CAP_BY_BASE`: cono simple 2, cono doble 3, barquillo 3; por defecto cono 2 y copa 4. Toppings: 0–2 porciones de cada uno.
+- El total del armador es la suma de componentes sin promociones ni IVA; el pedido y el servidor calculan ambos como siempre. Los topes de stock descuentan lo que ya está en el pedido; los insumos compartidos entre productos (leche, azúcar) los valida el servidor al cobrar (`sin_stock`).
+
+**Consecuencias.** En la factura el helado aparece desglosado por componentes (no como una sola línea "Helado armado").

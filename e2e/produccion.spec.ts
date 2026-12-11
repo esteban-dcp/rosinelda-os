@@ -672,3 +672,51 @@ test("k) los números de factura creados son distintos y consecutivos", async ()
   await page.goto(`/panel/facturas?q=${encodeURIComponent(labels[labels.length - 1])}`);
   await expect(page.getByRole("link", { name: labels[labels.length - 1] }).first()).toBeVisible();
 });
+
+// ───────────── (l) armador de helados ─────────────
+
+// Activar tras el deploy (el armador aún no está en producción).
+test.skip("l) armar helado: una línea por componente, total al centavo y stock por receta", async () => {
+  const page = cajero.page;
+  const parts = [
+    { name: "Cono simple", qty: 1 },
+    { name: "Mora", qty: 1 },
+    { name: "Vainilla", qty: 1 },
+    { name: "Grageas", qty: 1 },
+  ];
+  const partRecipes = new Map<string, Recipe>();
+  for (const p of parts) partRecipes.set(p.name, await readRecipe(page, p.name));
+  let expected = await readStock(page);
+
+  await openPos(page);
+  const units = new Map<string, number>();
+  for (const p of parts) units.set(p.name, parseMoney((await productButton(page, p.name).getAttribute("aria-label")) ?? ""));
+
+  await page.getByRole("button", { name: "Armar helado" }).click();
+  const b = page.getByRole("dialog", { name: "Armar helado" });
+  await b.locator("label").filter({ hasText: "Cono simple" }).click();
+  await b.getByRole("button", { name: "Siguiente" }).click();
+  await b.getByRole("button", { name: "Agregar una bola de Mora" }).click();
+  await b.getByRole("button", { name: "Agregar una bola de Vainilla" }).click();
+  await expect(b.getByRole("button", { name: "Agregar una bola de Fresa" })).toBeDisabled(); // tope 2 bolas
+  await b.getByRole("button", { name: "Siguiente" }).click();
+  await b.getByRole("button", { name: "Agregar una porción de Grageas" }).click();
+  await b.getByRole("button", { name: "Siguiente" }).click();
+  const subtotal = parts.reduce((s, p) => s + units.get(p.name)! * p.qty, 0);
+  await expect(b.getByRole("button", { name: /^Agregar al pedido/ })).toContainText(toComma(subtotal));
+  await b.getByRole("button", { name: /^Agregar al pedido/ }).click();
+  await expect(b).toBeHidden();
+
+  for (const p of parts) {
+    await expect(aside(page).getByRole("group", { name: `Cantidad de ${p.name}`, exact: true }).locator("span")).toHaveText(String(p.qty));
+  }
+  const totals = await checkCartTotals(page, subtotal);
+  await openPayment(page, totals.total);
+  await selectMethod(page, "Efectivo");
+  await dialog(page).getByRole("button", { name: "Exacto" }).click();
+  await submitPayment(page).click();
+  await expect(dialog(page).getByText("¡Venta registrada!")).toBeVisible();
+
+  for (const p of parts) expected = applyRecipe(expected, partRecipes.get(p.name)!, p.qty, -1);
+  expect(await readStock(page)).toEqual(expected);
+});

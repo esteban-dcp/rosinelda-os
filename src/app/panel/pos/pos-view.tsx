@@ -9,7 +9,7 @@ import { EmptyState } from "@/components/ui/feedback";
 import { formatCents } from "@/components/ui/format";
 import { AnimatedNumber } from "@/components/ui/animated-number";
 import { flyTo } from "@/components/ui/celebrate";
-import { BagIcon, SearchIcon } from "@/components/ui/icons";
+import { BagIcon, ConeIcon, SearchIcon } from "@/components/ui/icons";
 import { INDICATOR_BASE, useSlidingIndicator } from "@/components/ui/use-sliding-indicator";
 import { ProductVisual } from "@/components/product-visual";
 import { productVisual } from "@/components/product-visual-data";
@@ -30,6 +30,8 @@ import {
   syncWithCatalog,
   type Cart,
 } from "./cart";
+import { addBuildToCart, builderCatalog, builderLines, canBuild, scoopStack, validateSelection, type Selection } from "./builder-core";
+import { BuilderDialog } from "./builder-dialog";
 import { CartPanel } from "./cart-panel";
 import { CustomerDialog } from "./customer-dialog";
 import { PaymentDialog } from "./payment-dialog";
@@ -49,6 +51,10 @@ export function PosView({ catalog, role }: { catalog: PosCatalog; role: Role }) 
   const [customerOpen, setCustomerOpen] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
+  const [builderOpen, setBuilderOpen] = useState(false);
+  // Se incrementa al abrir el armador: lo monta de nuevo con una selección limpia.
+  const [builderKey, setBuilderKey] = useState(0);
+  const builderBtnRef = useRef<HTMLButtonElement>(null);
   const [announce, setAnnounce] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -64,6 +70,7 @@ export function PosView({ catalog, role }: { catalog: PosCatalog; role: Role }) 
     [catalog],
   );
   const productById = useMemo(() => new Map(allProducts.map((p) => [p.id, p])), [allProducts]);
+  const builder = useMemo(() => builderCatalog(catalog.categories), [catalog]);
   const [bump, setBump] = useState(0);
   const { listRef: chipsRef, indRef: chipInd } = useSlidingIndicator<HTMLDivElement>(categoryId);
 
@@ -143,6 +150,26 @@ export function PosView({ catalog, role }: { catalog: PosCatalog; role: Role }) 
     } else setBump((b) => b + 1);
   }
 
+  /** Helado armado: una línea por componente (base, sabores y toppings); el stock baja por receta. */
+  function addBuild(sel: Selection): string | null {
+    const issue = validateSelection(sel, builder, cart);
+    if (issue) return issue.message;
+    setNotice(null);
+    setCart(addBuildToCart(cart, sel, builder));
+    const lines = builderLines(sel, builder);
+    setAnnounce(`Helado agregado al pedido: ${lines.map((l) => (l.qty > 1 ? `${l.product.name} × ${l.qty}` : l.product.name)).join(", ")}`);
+    setBuilderOpen(false);
+    // La bola vuela al pedido cuando el diálogo ya salió de la capa superior.
+    const first = scoopStack(sel)[0];
+    const color = productVisual(productById.get(first)?.name ?? "", "sabor").flavor.base;
+    const target = [...document.querySelectorAll<HTMLElement>("[data-cart-target]")].find((el) => el.offsetParent !== null);
+    const from = builderBtnRef.current;
+    if (from && target) {
+      setTimeout(() => void flyTo(from, target, color).then(() => setBump((b) => b + 1)), 180);
+    } else setBump((b) => b + 1);
+    return null;
+  }
+
   function startNewOrder() {
     setCart([]);
     setCustomer(null);
@@ -190,6 +217,21 @@ export function PosView({ catalog, role }: { catalog: PosCatalog; role: Role }) 
             <h1 id="pos-titulo" className="font-display text-3xl font-semibold tracking-[-0.02em]">
               Punto de venta
             </h1>
+            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap">
+            {canBuild(builder) && (
+              <Button
+                ref={builderBtnRef}
+                variant="secondary"
+                className="min-h-12 flex-1 rounded-pill border-primary-brand bg-brand-1-soft text-primary-text sm:flex-none"
+                icon={<ConeIcon />}
+                onClick={() => {
+                  setBuilderKey((k) => k + 1);
+                  setBuilderOpen(true);
+                }}
+              >
+                Armar helado
+              </Button>
+            )}
             <div className="relative w-full sm:w-80">
               <label htmlFor="pos-buscar" className="sr-only">
                 Buscar producto
@@ -208,6 +250,7 @@ export function PosView({ catalog, role }: { catalog: PosCatalog; role: Role }) 
               <kbd aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded-md border border-line bg-surface-2 px-2 py-0.5 font-sans text-sm text-muted">
                 /
               </kbd>
+            </div>
             </div>
           </div>
 
@@ -312,6 +355,8 @@ export function PosView({ catalog, role }: { catalog: PosCatalog; role: Role }) 
       >
         {sheetOpen && cartPanel}
       </Dialog>
+
+      <BuilderDialog key={builderKey} open={builderOpen} onClose={() => setBuilderOpen(false)} catalog={builder} cart={cart} onAdd={addBuild} />
 
       <CustomerDialog open={customerOpen} onClose={() => setCustomerOpen(false)} onSelect={setCustomer} />
 

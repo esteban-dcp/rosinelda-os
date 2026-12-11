@@ -1,0 +1,38 @@
+/*
+ * Armador de helados: la bola nueva cae y se asienta con resorte; base y toppings aparecen con un
+ * pequeño "pop". Solo transform/opacity; con prefers-reduced-motion quedan en su estado final.
+ */
+@keyframes bld-drop {
+  0% { transform: translateY(-34px) scale(0.92); opacity: 0; }
+  45% { opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+.bld-drop {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: bld-drop var(--dur-4) var(--e-bouncy) both;
+}
+@keyframes bld-pop {
+  0% { transform: scale(0.6); opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+.bld-pop {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: bld-pop var(--dur-3) var(--e-bouncy) both;
+}
+/* Barra de progreso de los pasos (escala, no ancho). */
+.bld-progress {
+  transform-origin: left center;
+  transition: transform var(--dur-3) var(--e-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bld-drop,
+  .bld-pop {
+    animation: none !important;
+  }
+  .bld-progress {
+    transition: none !important;
+  }
+}
