@@ -1,4 +1,5 @@
 import "./env";
+import { readFileSync } from "node:fs";
 import { eq } from "drizzle-orm";
 import { hashPassword } from "../src/lib/auth/password";
 import { client, db } from "../src/lib/db/client";
@@ -18,6 +19,21 @@ import {
   supplies,
   users,
 } from "../src/lib/db/schema";
+
+// Fotos subidas a Blob (scripts/upload-photos.ts); sin manifiesto, image_url queda en null.
+function loadPhotoCards(): Record<string, string> {
+  try {
+    const m = JSON.parse(readFileSync("src/lib/data/photo-manifest.json", "utf8")) as {
+      products?: Record<string, { card?: string }>;
+    };
+    return Object.fromEntries(
+      Object.entries(m.products ?? {}).flatMap(([name, v]) => (v.card ? [[name, v.card]] : [])),
+    );
+  } catch {
+    return {};
+  }
+}
+const PHOTO_CARDS = loadPhotoCards();
 
 // Contraseñas de demostración: ver docs/DEMO_CREDENTIALS.md
 const ADMIN_PASSWORD = "Rosi-Admin-Paila#2026";
@@ -235,7 +251,7 @@ async function main() {
           name: p.name,
           description: p.description,
           priceCents: p.price,
-          imageUrl: null,
+          imageUrl: PHOTO_CARDS[p.name] ?? null,
           sort,
         };
       }),
