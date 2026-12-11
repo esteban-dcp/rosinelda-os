@@ -1,0 +1,148 @@
+import { describe, expect, it } from "vitest";
+import type { Promotion } from "@/lib/domain/totals";
+import { computeTotals } from "@/lib/domain/totals";
+import type { PosProduct } from "@/lib/services/pos-catalog";
+import {
+  addToCart,
+  cartCount,
+  centsToInput,
+  changeFor,
+  changeQty,
+  filterProducts,
+  MAX_QTY,
+  parseCash,
+  previewTotals,
+  promotionNames,
+  removeItem,
+  setQty,
+  stockBadge,
+  syncWithCatalog,
+  toCheckoutLines,
+  type Cart,
+} from "./cart";
+
+const cono: PosProduct = { id: "p1", name: "Cono", priceCents: 200, imageUrl: null, categoryId: "c1", sellableUnits: 3 };
+const copa: PosProduct = { id: "p2", name: "Copa", priceCents: 350, imageUrl: null, categoryId: "c1", sellableUnits: null };
+const agotado: PosProduct = { ...cono, id: "p3", name: "Palo", sellableUnits: 0 };
+
+describe("carrito", () => {
+  it("agrega, suma y respeta el tope de stock", () => {
+    let c: Cart = [];
+    c = addToCart(c, cono);
+    c = addToCart(c, cono);
+    c = addToCart(c, cono);
+    c = addToCart(c, cono); // tope 3
+    expect(c).toHaveLength(1);
+    expect(c[0].qty).toBe(3);
+  });
+
+  it("no agrega productos agotados", () => {
+    expect(addToCart([], agotado)).toEqual([]);
+  });
+
+  it("sin receta el tope es MAX_QTY", () => {
+    let c = addToCart([], copa);
+    c = setQty(c, "p2", 500);
+    expect(c[0].qty).toBe(MAX_QTY);
+  });
+
+  it("changeQty, setQty y quitar", () => {
+    let c = addToCart([], copa);
+    c = changeQty(c, "p2", 4);
+    expect(c[0].qty).toBe(5);
+    c = changeQty(c, "p2", -1);
+    expect(c[0].qty).toBe(4);
+    expect(setQty(c, "p2", 2.9)[0].qty).toBe(2);
+    expect(setQty(c, "p2", Number.NaN)).toBe(c);
+    expect(changeQty(c, "p2", -10)).toEqual([]);
+    expect(removeItem(addToCart(c, cono), "p2").map((i) => i.productId)).toEqual(["p1"]);
+  });
+
+  it("cuenta unidades y envía solo ids y cantidades", () => {
+    let c = addToCart([], copa);
+    c = changeQty(c, "p2", 1);
+    c = addToCart(c, cono);
+    expect(cartCount(c)).toBe(3);
+    expect(toCheckoutLines(c)).toEqual([
+      { productId: "p2", qty: 2 },
+      { productId: "p1", qty: 1 },
+    ]);
+  });
+
+  it("syncWithCatalog recorta, actualiza precio y quita lo agotado o inexistente", () => {
+    let c = addToCart([], copa);
+    c = setQty(c, "p2", 10);
+    c = addToCart(c, cono);
+    const next = syncWithCatalog(c, [
+      { ...copa, sellableUnits: 4, priceCents: 400 },
+      { ...cono, sellableUnits: 0 },
+    ]);
+    expect(next).toHaveLength(1);
+    expect(next[0]).toMatchObject({ productId: "p2", qty: 4, maxQty: 4, unitPriceCents: 400 });
+  });
+});
+
+describe("vista previa de totales", () => {
+  const now = 1_700_000_000_000;
+  const promos: Promotion[] = [
+    { id: "pr1", name: "Cono -10%", kind: "percent", value: 10, scope: "product", productId: "p1", active: true },
+    { id: "pr2", name: "Vencida", kind: "percent", value: 90, scope: "all", endsAt: now - 1, active: true },
+  ];
+
+  it("es null con carrito vacío", () => {
+    expect(previewTotals([], promos, 1500, now)).toBeNull();
+  });
+
+  it("coincide con computeTotals del dominio al centavo", () => {
+    let c = addToCart([], cono);
+    c = changeQty(c, "p1", 2);
+    c = addToCart(c, copa);
+    const t = previewTotals(c, promos, 1500, now)!;
+    const direct = computeTotals(
+      [
+        { productId: "p1", categoryId: "c1", name: "Cono", unitPriceCents: 200, qty: 3 },
+        { productId: "p2", categoryId: "c1", name: "Copa", unitPriceCents: 350, qty: 1 },
+      ],
+      promos,
+      1500,
+      now,
+    );
+    expect(t).toEqual(direct);
+    // 950 subtotal, 60 de descuento, base 890, IVA 15 % = 133,5 -> 134
+    expect(t.subtotalCents).toBe(950);
+    expect(t.discountCents).toBe(60);
+    expect(t.taxCents).toBe(134);
+    expect(t.totalCents).toBe(1024);
+    expect(promotionNames(t, promos).get("p1")).toBe("Cono -10%");
+    expect(promotionNames(t, promos).has("p2")).toBe(false);
+  });
+});
+
+describe("ayudas de caja", () => {
+  it("calcula el vuelto y rechaza efectivo insuficiente", () => {
+    expect(changeFor(1024, parseCash("20"))).toBe(976);
+    expect(changeFor(1024, parseCash("10,24"))).toBe(0);
+    expect(changeFor(1024, parseCash("10,23"))).toBeNull();
+    expect(changeFor(1024, parseCash("abc"))).toBeNull();
+  });
+
+  it("etiquetas de stock", () => {
+    expect(stockBadge(agotado)).toEqual({ kind: "agotado", label: "Agotado" });
+    expect(stockBadge(cono)).toEqual({ kind: "bajo", label: "Quedan 3" });
+    expect(stockBadge(copa)).toBeNull();
+    expect(stockBadge({ sellableUnits: 40 })).toBeNull();
+  });
+
+  it("filtra por texto sin distinguir mayúsculas", () => {
+    expect(filterProducts([cono, copa], " CO ")).toHaveLength(2);
+    expect(filterProducts([cono, copa], "copa").map((p) => p.id)).toEqual(["p2"]);
+  });
+});
+
+describe("centsToInput", () => {
+  it("formatea sin coma flotante y se reparsea igual", () => {
+    expect(centsToInput(1024)).toBe("10.24");
+    expect(centsToInput(5)).toBe("0.05");
+    expect(parseCash(centsToInput(1999))).toBe(1999);
+  });
+});

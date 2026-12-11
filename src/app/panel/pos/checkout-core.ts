@@ -1,0 +1,118 @@
+/** Núcleo de `checkout` y de los clientes, sin dependencias de Next (probable con BD temporal). */
+import { z } from "zod";
+import type { Customer } from "@/lib/services/customers";
+import { createCustomer, findCustomerByDoc } from "@/lib/services/customers";
+import { DomainError } from "@/lib/domain/errors";
+import { createSale, MAX_LINES, MAX_QTY_PER_LINE, StockInsuficienteError, type Deps } from "@/lib/services/sales";
+import type { CheckoutResult, CustomerResult, CustomerView } from "./types";
+
+const paymentSchema = z.discriminatedUnion("method", [
+  z.object({ method: z.literal("efectivo"), receivedCents: z.number().int().min(0).max(100_000_000) }),
+  z.object({ method: z.literal("tarjeta"), last4: z.string().regex(/^\d{4}$/, "Ingrese solo los últimos 4 dígitos") }),
+  z.object({
+    method: z.literal("transferencia"),
+    reference: z.string().trim().max(60),
+    confirmed: z.boolean(),
+  }),
+]);
+
+/** El cliente solo manda ids y cantidades: precios, descuentos y totales se recalculan en el servidor. */
+export const checkoutSchema = z.object({
+  lines: z
+    .array(
+      z.object({
+        productId: z.string().min(1).max(100),
+        qty: z.number().int().min(1).max(MAX_QTY_PER_LINE),
+      }),
+    )
+    .min(1, "El pedido está vacío")
+    .max(MAX_LINES),
+  customerId: z.string().min(1).max(100).optional(),
+  payment: paymentSchema,
+});
+
+export type CheckoutInput = z.infer<typeof checkoutSchema>;
+
+export async function runCheckout(deps: Deps, cashierId: string, raw: unknown): Promise<CheckoutResult> {
+  const parsed = checkoutSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      kind: "validacion",
+      code: "DATOS_INVALIDOS",
+      message: parsed.error.issues[0]?.message ?? "Datos del pedido inválidos.",
+    };
+  }
+  try {
+    const r = await createSale(deps, { cashierId, ...parsed.data });
+    if (!r.ok) return { ok: false, kind: r.status, reason: r.reason, attemptId: r.attemptId };
+    return {
+      ok: true,
+      saleId: r.sale.id,
+      invoiceId: r.invoice.id,
+      invoiceLabel: r.invoice.numberLabel,
+      method: parsed.data.payment.method,
+      subtotalCents: r.totals.subtotalCents,
+      discountCents: r.totals.discountCents,
+      taxCents: r.totals.taxCents,
+      totalCents: r.totals.totalCents,
+      changeCents: r.changeCents,
+    };
+  } catch (e) {
+    if (e instanceof StockInsuficienteError) {
+      return {
+        ok: false,
+        kind: "sin_stock",
+        message: "No hay stock suficiente para este pedido.",
+        shortages: e.shortages.map(({ supplyName, unit, needed, available, products }) => ({
+          supplyName,
+          unit,
+          needed,
+          available,
+          products,
+        })),
+      };
+    }
+    if (e instanceof DomainError) return { ok: false, kind: "validacion", code: e.code, message: e.message };
+    console.error("checkout falló", e);
+    return { ok: false, kind: "error", message: "No se pudo procesar el cobro. Intente de nuevo." };
+  }
+}
+
+const docSchema = z.string().trim().min(1).max(20);
+const newCustomerSchema = z.object({
+  docNumber: docSchema,
+  name: z.string().trim().min(1, "El nombre es obligatorio").max(200),
+  email: z.string().trim().max(200).optional(),
+});
+
+function view(c: Customer): CustomerView {
+  return { id: c.id, name: c.name, docType: c.docType, docNumber: c.docNumber, email: c.email };
+}
+
+async function guarded(fn: () => Promise<CustomerResult>): Promise<CustomerResult> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof DomainError) return { ok: false, message: e.message };
+    console.error("cliente falló", e);
+    return { ok: false, message: "No se pudo completar la operación con el cliente." };
+  }
+}
+
+export function runLookupCustomer(deps: Pick<Deps, "db">, raw: unknown): Promise<CustomerResult> {
+  return guarded(async () => {
+    const doc = docSchema.safeParse(raw);
+    if (!doc.success) return { ok: false, message: "Escriba la cédula o el RUC." };
+    const c = await findCustomerByDoc(deps, doc.data);
+    return { ok: true, customer: c ? view(c) : null };
+  });
+}
+
+export function runSaveCustomer(deps: Pick<Deps, "db">, raw: unknown): Promise<CustomerResult> {
+  return guarded(async () => {
+    const p = newCustomerSchema.safeParse(raw);
+    if (!p.success) return { ok: false, message: p.error.issues[0]?.message ?? "Datos del cliente inválidos." };
+    return { ok: true, customer: view(await createCustomer(deps, p.data)) };
+  });
+}
