@@ -1,0 +1,582 @@
+/**
+ * Servicio de ventas: createSale y voidInvoice.
+ *
+ * Reglas del concurso que se garantizan aquí:
+ * - La venta, sus ítems, el pago aprobado, el descuento de insumos, los
+ *   movimientos de stock y la factura se guardan en UNA transacción: o todo o nada.
+ * - Sin stock suficiente no se vende (el UPDATE condicional + CHECK >= 0 lo impiden).
+ * - Un pago no aprobado no crea venta: solo deja su intento (sale_id NULL).
+ * - El nombre y el precio salen SIEMPRE de la BD (el cliente solo manda ids y cantidades).
+ * - Anular devuelve el stock con movimientos 'anulacion' y nunca borra filas.
+ *
+ * Concurrencia: las transacciones de escritura de libSQL usan BEGIN IMMEDIATE,
+ * por lo que se serializan; toda la lectura (productos, precios, stock, ajustes)
+ * ocurre DENTRO de la transacción para no decidir con datos obsoletos.
+ */
+import { and, eq, gte, inArray, sql } from "drizzle-orm";
+import type { Db } from "@/lib/db/client";
+import {
+  customers,
+  invoices,
+  paymentAttempts,
+  products,
+  promotions,
+  recipeItems,
+  saleItems,
+  sales,
+  settings,
+  stockMovements,
+  supplies,
+  users,
+} from "@/lib/db/schema";
+import { DomainError } from "@/lib/domain/errors";
+import { formatInvoiceNumber } from "@/lib/domain/invoice-number";
+import {
+  canCloseSale,
+  confirmTransfer,
+  DEFAULT_REJECT_LAST4,
+  payCard,
+  payCash,
+  payTransfer,
+} from "@/lib/domain/payments";
+import { computeTotals, type Promotion, type Totals } from "@/lib/domain/totals";
+
+export type Deps = { db: Db; now?: () => number };
+
+export type PaymentInput =
+  | { method: "efectivo"; receivedCents: number }
+  | { method: "tarjeta"; last4: string }
+  | { method: "transferencia"; reference: string; confirmed: boolean };
+
+export type CreateSaleInput = {
+  cashierId: string;
+  customerId?: string;
+  lines: { productId: string; qty: number }[];
+  payment: PaymentInput;
+};
+
+export type Sale = typeof sales.$inferSelect;
+export type SaleItem = typeof saleItems.$inferSelect;
+export type Invoice = typeof invoices.$inferSelect;
+
+export type CreateSaleResult =
+  | {
+      ok: true;
+      sale: Sale;
+      items: SaleItem[];
+      invoice: Invoice;
+      totals: Totals;
+      changeCents: number;
+    }
+  | {
+      ok: false;
+      reason: string;
+      attemptId: string;
+      status: "rechazado" | "pendiente";
+    };
+
+export type StockShortage = {
+  supplyId: string;
+  supplyName: string;
+  unit: string;
+  needed: number;
+  available: number;
+  products: string[];
+};
+
+/** Faltante de insumos; `shortages` lista todos los insumos y productos afectados. */
+export class StockInsuficienteError extends DomainError {
+  readonly shortages: StockShortage[];
+
+  constructor(shortages: StockShortage[]) {
+    const detail = shortages
+      .map(
+        (s) =>
+          `${s.supplyName} (necesita ${s.needed} ${s.unit}, hay ${s.available} ${s.unit}; afecta a: ${s.products.join(", ")})`,
+      )
+      .join("; ");
+    super("STOCK_INSUFICIENTE", `Stock insuficiente: ${detail}.`);
+    this.name = "StockInsuficienteError";
+    this.shortages = shortages;
+  }
+}
+
+export const MAX_QTY_PER_LINE = 99;
+export const MAX_LINES = 50;
+
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+const MIN_REASON_LENGTH = 5;
+
+// ───────────── helpers ─────────────
+
+function isBusy(e: unknown): boolean {
+  const err = e as { code?: string; message?: string; cause?: unknown } | null;
+  if (!err) return false;
+  const text = `${err.code ?? ""} ${err.message ?? ""}`;
+  return /SQLITE_BUSY|database is locked/i.test(text) || isBusy(err.cause);
+}
+
+/** Reintenta SOLO si no se llegó a empezar la transacción (BUSY/locked): es seguro, todo se revirtió. */
+async function writeTx<T>(db: Db, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await db.transaction(fn);
+    } catch (e) {
+      if (attempt >= 40 || !isBusy(e)) throw e;
+      await new Promise((r) => setTimeout(r, 10 + Math.floor(Math.random() * 40)));
+    }
+  }
+}
+
+async function loadSettings(tx: Tx): Promise<Map<string, string>> {
+  const rows = await tx.select().from(settings);
+  return new Map(rows.map((r) => [r.key, r.value]));
+}
+
+function requiredIntSetting(map: Map<string, string>, key: string, min: number): number {
+  const raw = map.get(key);
+  const n = raw === undefined ? NaN : Number(raw);
+  if (!Number.isSafeInteger(n) || n < min) {
+    throw new DomainError("CONFIG_INVALIDA", `Falta o es inválido el ajuste "${key}".`);
+  }
+  return n;
+}
+
+function validateLines(input: CreateSaleInput["lines"]): { productId: string; qty: number }[] {
+  if (!Array.isArray(input) || input.length === 0) {
+    throw new DomainError("CARRITO_VACIO", "El carrito está vacío.");
+  }
+  if (input.length > MAX_LINES) {
+    throw new DomainError("CARRITO_INVALIDO", `El carrito admite como máximo ${MAX_LINES} líneas.`);
+  }
+  // Una misma línea repetida se funde en una sola (suma de cantidades).
+  const merged = new Map<string, number>();
+  for (const l of input) {
+    if (!l || typeof l.productId !== "string" || l.productId === "") {
+      throw new DomainError("PRODUCTO_INVALIDO", "Línea con producto inválido.");
+    }
+    if (!Number.isSafeInteger(l.qty) || l.qty < 1) {
+      throw new DomainError("CANTIDAD_INVALIDA", "La cantidad debe ser un entero mayor o igual a 1.");
+    }
+    merged.set(l.productId, (merged.get(l.productId) ?? 0) + l.qty);
+  }
+  for (const qty of merged.values()) {
+    if (qty > MAX_QTY_PER_LINE) {
+      throw new DomainError(
+        "CANTIDAD_INVALIDA",
+        `La cantidad máxima por producto es ${MAX_QTY_PER_LINE}.`,
+      );
+    }
+  }
+  return [...merged].map(([productId, qty]) => ({ productId, qty }));
+}
+
+function validatePaymentShape(p: PaymentInput): void {
+  const ok =
+    p &&
+    ((p.method === "efectivo" && typeof p.receivedCents === "number") ||
+      (p.method === "tarjeta" && typeof p.last4 === "string") ||
+      (p.method === "transferencia" &&
+        typeof p.reference === "string" &&
+        typeof p.confirmed === "boolean"));
+  if (!ok) throw new DomainError("PAGO_INVALIDO", "Datos de pago inválidos.");
+}
+
+// ───────────── createSale ─────────────
+
+type Outcome =
+  | { kind: "done"; result: CreateSaleResult }
+  | { kind: "cash_insufficient"; error: DomainError };
+
+export async function createSale(deps: Deps, input: CreateSaleInput): Promise<CreateSaleResult> {
+  const { db } = deps;
+  const now = deps.now ?? Date.now;
+
+  // Validación estructural previa (no toca la BD).
+  if (!input || typeof input.cashierId !== "string" || input.cashierId === "") {
+    throw new DomainError("CAJERO_INVALIDO", "Cajero inválido.");
+  }
+  const lines = validateLines(input.lines);
+  validatePaymentShape(input.payment);
+
+  const outcome = await writeTx(db, async (tx): Promise<Outcome> => {
+    const nowMs = now();
+
+    const [cashier] = await tx.select().from(users).where(eq(users.id, input.cashierId));
+    if (!cashier || !cashier.active) {
+      throw new DomainError("CAJERO_INVALIDO", "Cajero inexistente o inactivo.");
+    }
+
+    let customerId = input.customerId;
+    if (customerId === undefined) {
+      const [cf] = await tx
+        .select()
+        .from(customers)
+        .where(and(eq(customers.docType, "ruc"), eq(customers.docNumber, "9999999999999")));
+      if (!cf) throw new DomainError("CLIENTE_INVALIDO", 'No existe el cliente "Consumidor final".');
+      customerId = cf.id;
+    } else {
+      const [c] = await tx.select().from(customers).where(eq(customers.id, customerId));
+      if (!c) throw new DomainError("CLIENTE_INVALIDO", "El cliente indicado no existe.");
+    }
+
+    // Productos: precio, nombre y categoría SIEMPRE de la BD; solo activos.
+    const productIds = lines.map((l) => l.productId);
+    const productRows = await tx.select().from(products).where(inArray(products.id, productIds));
+    const productById = new Map(productRows.map((p) => [p.id, p]));
+    for (const l of lines) {
+      const p = productById.get(l.productId);
+      if (!p) throw new DomainError("PRODUCTO_NO_DISPONIBLE", "Un producto del carrito no existe.");
+      if (!p.active) {
+        throw new DomainError("PRODUCTO_NO_DISPONIBLE", `El producto "${p.name}" no está disponible.`);
+      }
+    }
+
+    const promoRows = await tx.select().from(promotions).where(eq(promotions.active, true));
+    const promos: Promotion[] = promoRows.map((p) => ({
+      id: p.id,
+      name: p.name,
+      kind: p.kind,
+      value: p.value,
+      scope: p.scope,
+      productId: p.productId ?? undefined,
+      categoryId: p.categoryId ?? undefined,
+      startsAt: p.startsAt,
+      endsAt: p.endsAt,
+      active: p.active,
+    }));
+
+    const cfg = await loadSettings(tx);
+    const ivaBps = requiredIntSetting(cfg, "iva_bps", 0);
+
+    const totals = computeTotals(
+      lines.map((l) => {
+        const p = productById.get(l.productId)!;
+        return {
+          productId: p.id,
+          categoryId: p.categoryId,
+          name: p.name,
+          unitPriceCents: p.priceCents,
+          qty: l.qty,
+        };
+      }),
+      promos,
+      ivaBps,
+      nowMs,
+    );
+
+    // ── Decisión del pago ──
+    const pay = input.payment;
+    let status: "aprobado" | "rechazado" | "pendiente";
+    let reason: string | null = null;
+    let reference: string | null = null;
+    let cashReceived: number | null = null;
+    let changeCents = 0;
+
+    if (pay.method === "efectivo") {
+      cashReceived = pay.receivedCents;
+      try {
+        const r = payCash(totals.totalCents, pay.receivedCents);
+        status = r.status;
+        changeCents = r.changeCents;
+      } catch (e) {
+        if (e instanceof DomainError && e.code === "EFECTIVO_INSUFICIENTE") {
+          await tx.insert(paymentAttempts).values({
+            cashierId: input.cashierId,
+            method: "efectivo",
+            status: "rechazado",
+            amountCents: totals.totalCents,
+            cashReceivedCents: pay.receivedCents,
+            reason: e.message,
+            createdAt: nowMs,
+          });
+          // Se confirma el intento rechazado y se lanza el error DESPUÉS del commit.
+          return { kind: "cash_insufficient", error: e };
+        }
+        throw e;
+      }
+    } else if (pay.method === "tarjeta") {
+      const rejectList = cfg.has("card_reject_last4")
+        ? cfg
+            .get("card_reject_last4")!
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : DEFAULT_REJECT_LAST4;
+      const r = payCard(totals.totalCents, pay.last4, rejectList);
+      status = r.status;
+      reason = r.reason ?? null;
+      reference = pay.last4;
+    } else {
+      const pending = payTransfer(totals.totalCents, pay.reference);
+      reference = pending.reference;
+      if (pay.confirmed) {
+        status = confirmTransfer(pending.reference).status;
+      } else {
+        status = pending.status;
+        reason = "Transferencia pendiente de confirmación";
+      }
+    }
+
+    if (!canCloseSale(status)) {
+      // Pago no aprobado: solo se guarda el intento; sin venta, stock ni factura.
+      const [attempt] = await tx
+        .insert(paymentAttempts)
+        .values({
+          cashierId: input.cashierId,
+          method: pay.method,
+          status,
+          amountCents: totals.totalCents,
+          reference,
+          reason,
+          createdAt: nowMs,
+        })
+        .returning({ id: paymentAttempts.id });
+      return {
+        kind: "done",
+        result: {
+          ok: false,
+          reason: reason ?? "Pago no aprobado",
+          attemptId: attempt.id,
+          status: status === "pendiente" ? "pendiente" : "rechazado",
+        },
+      };
+    }
+
+    // ── (a) Necesidades de insumos: receta × cantidad, agregadas por insumo ──
+    const recipes = await tx.select().from(recipeItems).where(inArray(recipeItems.productId, productIds));
+    const needs = new Map<string, { needed: number; products: Set<string> }>();
+    for (const l of lines) {
+      const productName = productById.get(l.productId)!.name;
+      for (const r of recipes) {
+        if (r.productId !== l.productId) continue;
+        const e = needs.get(r.supplyId) ?? { needed: 0, products: new Set<string>() };
+        e.needed += r.qty * l.qty;
+        e.products.add(productName);
+        needs.set(r.supplyId, e);
+      }
+    }
+
+    // Pre-verificación: reporta TODOS los faltantes de una vez.
+    const supplyIds = [...needs.keys()];
+    const supplyRows = supplyIds.length
+      ? await tx.select().from(supplies).where(inArray(supplies.id, supplyIds))
+      : [];
+    const shortages: StockShortage[] = [];
+    for (const s of supplyRows) {
+      const n = needs.get(s.id)!;
+      if (s.stockQty < n.needed) {
+        shortages.push({
+          supplyId: s.id,
+          supplyName: s.name,
+          unit: s.unit,
+          needed: n.needed,
+          available: s.stockQty,
+          products: [...n.products],
+        });
+      }
+    }
+    if (shortages.length > 0) throw new StockInsuficienteError(shortages);
+
+    // ── (b) Descuento atómico y condicional; 0 filas => aborta TODO ──
+    for (const s of supplyRows) {
+      const n = needs.get(s.id)!;
+      const updated = await tx
+        .update(supplies)
+        .set({ stockQty: sql`${supplies.stockQty} - ${n.needed}` })
+        .where(and(eq(supplies.id, s.id), gte(supplies.stockQty, n.needed)))
+        .returning({ id: supplies.id });
+      if (updated.length === 0) {
+        throw new StockInsuficienteError([
+          {
+            supplyId: s.id,
+            supplyName: s.name,
+            unit: s.unit,
+            needed: n.needed,
+            available: s.stockQty,
+            products: [...n.products],
+          },
+        ]);
+      }
+    }
+
+    // ── (c) Venta, ítems, pago aprobado, movimientos ──
+    const [sale] = await tx
+      .insert(sales)
+      .values({
+        cashierId: input.cashierId,
+        customerId,
+        status: "completada",
+        subtotalCents: totals.subtotalCents,
+        discountCents: totals.discountCents,
+        taxCents: totals.taxCents,
+        totalCents: totals.totalCents,
+        ivaBps,
+        createdAt: nowMs,
+      })
+      .returning();
+
+    const items = await tx
+      .insert(saleItems)
+      .values(
+        totals.lines.map((l) => ({
+          saleId: sale.id,
+          productId: l.productId,
+          name: l.name,
+          unitPriceCents: l.unitPriceCents,
+          qty: l.qty,
+          discountCents: l.discountCents,
+          lineTotalCents: l.lineTotalCents,
+          promotionId: l.promotionId,
+          createdAt: nowMs,
+        })),
+      )
+      .returning();
+
+    await tx.insert(paymentAttempts).values({
+      saleId: sale.id,
+      cashierId: input.cashierId,
+      method: pay.method,
+      status: "aprobado",
+      amountCents: totals.totalCents,
+      cashReceivedCents: cashReceived,
+      changeCents: pay.method === "efectivo" ? changeCents : null,
+      reference,
+      createdAt: nowMs,
+    });
+
+    if (supplyRows.length > 0) {
+      await tx.insert(stockMovements).values(
+        supplyRows.map((s) => ({
+          supplyId: s.id,
+          type: "venta" as const,
+          qty: -needs.get(s.id)!.needed,
+          refType: "sale",
+          refId: sale.id,
+          userId: input.cashierId,
+          note: "Venta",
+          createdAt: nowMs,
+        })),
+      );
+    }
+
+    // ── (d) Secuencial atómico (misma transacción) y factura ──
+    // Si algo falla antes del commit el contador se revierte con todo lo demás:
+    // NO hay huecos en la numeración por ventas fallidas.
+    const seqRes = await tx.run(
+      sql`INSERT INTO counters (name, value) VALUES ('invoice', 1)
+          ON CONFLICT(name) DO UPDATE SET value = value + 1 RETURNING value`,
+    );
+    const seq = Number(seqRes.rows[0]?.value);
+    if (!Number.isSafeInteger(seq)) {
+      throw new DomainError("CONTADOR_INVALIDO", "No se pudo obtener el secuencial de factura.");
+    }
+    const label = formatInvoiceNumber(
+      requiredIntSetting(cfg, "invoice_establishment", 1),
+      requiredIntSetting(cfg, "invoice_point", 1),
+      seq,
+    );
+    const [invoice] = await tx
+      .insert(invoices)
+      .values({
+        saleId: sale.id,
+        number: seq,
+        numberLabel: label,
+        customerId,
+        status: "emitida",
+        createdAt: nowMs,
+      })
+      .returning();
+
+    return { kind: "done", result: { ok: true, sale, items, invoice, totals, changeCents } };
+  });
+
+  if (outcome.kind === "cash_insufficient") throw outcome.error;
+  return outcome.result;
+}
+
+// ───────────── voidInvoice ─────────────
+
+export type VoidInvoiceResult = {
+  invoice: Invoice;
+  sale: Sale;
+  restored: { supplyId: string; qty: number }[];
+};
+
+export async function voidInvoice(
+  deps: Deps,
+  input: { invoiceId: string; reason: string; userId: string },
+): Promise<VoidInvoiceResult> {
+  const now = deps.now ?? Date.now;
+  const reason = typeof input?.reason === "string" ? input.reason.trim() : "";
+  if (reason.length < MIN_REASON_LENGTH) {
+    throw new DomainError(
+      "MOTIVO_REQUERIDO",
+      `El motivo de anulación es obligatorio (mínimo ${MIN_REASON_LENGTH} caracteres).`,
+    );
+  }
+  if (typeof input.invoiceId !== "string" || input.invoiceId === "") {
+    throw new DomainError("FACTURA_NO_ENCONTRADA", "La factura no existe.");
+  }
+
+  return writeTx(deps.db, async (tx) => {
+    const nowMs = now();
+
+    const [user] = await tx.select().from(users).where(eq(users.id, input.userId));
+    if (!user || !user.active) {
+      throw new DomainError("USUARIO_INVALIDO", "Usuario inexistente o inactivo.");
+    }
+
+    // Transición atómica: solo una llamada puede pasar de 'emitida' a 'anulada'.
+    const [invoice] = await tx
+      .update(invoices)
+      .set({ status: "anulada", voidReason: reason, voidedAt: nowMs, voidedBy: input.userId })
+      .where(and(eq(invoices.id, input.invoiceId), eq(invoices.status, "emitida")))
+      .returning();
+    if (!invoice) {
+      const [exists] = await tx.select({ id: invoices.id }).from(invoices).where(eq(invoices.id, input.invoiceId));
+      if (!exists) throw new DomainError("FACTURA_NO_ENCONTRADA", "La factura no existe.");
+      throw new DomainError("FACTURA_YA_ANULADA", "La factura ya está anulada.");
+    }
+
+    const [sale] = await tx
+      .update(sales)
+      .set({ status: "anulada" })
+      .where(eq(sales.id, invoice.saleId))
+      .returning();
+
+    const movements = await tx
+      .select()
+      .from(stockMovements)
+      .where(
+        and(
+          eq(stockMovements.refType, "sale"),
+          eq(stockMovements.refId, invoice.saleId),
+          eq(stockMovements.type, "venta"),
+        ),
+      );
+
+    const restored: { supplyId: string; qty: number }[] = [];
+    for (const m of movements) {
+      const qty = -m.qty; // la venta es negativa: la anulación repone lo mismo en positivo
+      await tx.insert(stockMovements).values({
+        supplyId: m.supplyId,
+        type: "anulacion",
+        qty,
+        refType: "sale",
+        refId: invoice.saleId,
+        userId: input.userId,
+        note: `Anulación factura ${invoice.numberLabel}: ${reason}`,
+        createdAt: nowMs,
+      });
+      await tx
+        .update(supplies)
+        .set({ stockQty: sql`${supplies.stockQty} + ${qty}` })
+        .where(eq(supplies.id, m.supplyId));
+      restored.push({ supplyId: m.supplyId, qty });
+    }
+
+    return { invoice, sale, restored };
+  });
+}
