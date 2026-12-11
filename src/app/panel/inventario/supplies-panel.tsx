@@ -39,7 +39,7 @@ export function SuppliesPanel({ supplies, canEdit, suggestions = [] }: { supplie
   const target = (id: string) => supplies.find((s) => s.id === id) ?? null;
 
   return (
-    <section aria-label="Insumos">
+    <section aria-label="Insumos" className="@container">
       <ReorderCard suggestions={suggestions} onRegister={canEdit ? (s) => openDlg("receive", s.supplyId, s.suggestedQty) : undefined} />
       <div className="mb-4 flex flex-wrap items-end gap-3">
         <label className="flex min-w-48 flex-1 flex-col gap-1.5 text-sm font-semibold">
@@ -82,7 +82,7 @@ export function SuppliesPanel({ supplies, canEdit, suggestions = [] }: { supplie
         <EmptyState title="Ningún insumo coincide" description="Prueba con otro texto o quita el filtro de estado." />
       ) : (
         <>
-          <table className="hidden w-full border-collapse text-left md:table">
+          <table className="hidden w-full border-collapse text-left @3xl:table">
             <caption className="sr-only">Insumos con su stock actual y mínimo</caption>
             <thead>
               <tr className="border-b-2 border-line-strong text-sm text-muted">
@@ -97,8 +97,8 @@ export function SuppliesPanel({ supplies, canEdit, suggestions = [] }: { supplie
               {shown.map((s) => (
                 <tr key={s.id} className="border-b border-line hover:bg-surface-2">
                   <th scope="row" className="py-3 pr-3 font-semibold">{s.name}</th>
-                  <td className="py-3 pr-3 text-right font-semibold tabular-nums">{formatQty(s.stockQty, s.unit)}</td>
-                  <td className="py-3 pr-3 text-right tabular-nums text-muted">{formatQty(s.minQty, s.unit)}</td>
+                  <td className="whitespace-nowrap py-3 pr-3 text-right font-semibold tabular-nums">{formatQty(s.stockQty, s.unit)}</td>
+                  <td className="whitespace-nowrap py-3 pr-3 text-right tabular-nums text-muted">{formatQty(s.minQty, s.unit)}</td>
                   <td className="py-3 pr-3"><StockBadge status={s.status} /></td>
                   {canEdit && (
                     <td className="py-2">
@@ -114,7 +114,7 @@ export function SuppliesPanel({ supplies, canEdit, suggestions = [] }: { supplie
             </tbody>
           </table>
 
-          <ul className="flex flex-col gap-3 md:hidden">
+          <ul className="flex flex-col gap-3 @3xl:hidden">
             {shown.map((s) => (
               <li key={s.id} className="flex flex-col gap-2 rounded-lg border border-line bg-surface p-4 shadow-1">
                 <div className="flex items-start justify-between gap-2">

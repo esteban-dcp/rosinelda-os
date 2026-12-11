@@ -52,7 +52,8 @@ export async function Promotions() {
                               alt=""
                               width={160}
                               height={160}
-                              sizes="80px"
+                              sizes="142px"
+                              quality={85}
                               className="ml-auto size-20 shrink-0 rounded-full object-cover ring-4 ring-plate"
                             />
                           )}

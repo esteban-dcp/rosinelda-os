@@ -17,7 +17,11 @@ export function Gallery() {
         <h2 id="titulo-galeria" className="font-display text-4xl font-extrabold tracking-[-0.03em] sm:text-5xl">
           Para <span className="italic text-primary-text">antojarse</span>
         </h2>
-        <ul className="-mx-4 mt-10 flex snap-x snap-mandatory gap-5 overflow-x-auto px-4 pb-12 pt-4 [scrollbar-width:none] md:mx-0 md:grid md:grid-cols-4 md:gap-6 md:overflow-visible md:px-0">
+        <ul
+          tabIndex={0}
+          aria-label="Postres de la casa (desplace para ver más)"
+          className="-mx-4 mt-10 flex snap-x snap-mandatory gap-5 overflow-x-auto px-4 pb-12 pt-4 [scrollbar-width:none] md:mx-0 md:grid md:grid-cols-4 md:gap-6 md:overflow-visible md:px-0 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus rounded-lg"
+        >
           {arts.map(({ k, art }, i) => (
             <li key={k} className="w-[68vw] max-w-72 shrink-0 snap-center md:w-auto md:max-w-none">
               <Reveal delayMs={i * 80}>
@@ -30,6 +34,7 @@ export function Gallery() {
                     width={art!.width}
                     height={art!.height}
                     sizes="(min-width: 1152px) 270px, (min-width: 768px) 24vw, 68vw"
+                    quality={85}
                     className="h-auto w-full rounded-[1rem]"
                   />
                 </div>

@@ -22,7 +22,7 @@ export function ReorderCard({ suggestions, onRegister }: { suggestions: ReorderS
       <p className="mb-3 mt-1 text-sm text-muted">
         Cantidad para cubrir {days} {days === 1 ? "día" : "días"} al ritmo de consumo de las últimas 2 semanas, de lo más urgente a lo menos.
       </p>
-      <table className="hidden w-full border-collapse text-left md:table">
+      <table className="hidden w-full border-collapse text-left @3xl:table">
         <caption className="sr-only">Insumos a reponer con su cobertura y cantidad sugerida</caption>
         <thead>
           <tr className="border-b-2 border-line-strong text-sm text-muted">
@@ -40,9 +40,9 @@ export function ReorderCard({ suggestions, onRegister }: { suggestions: ReorderS
                 {s.name}
                 <span className="block text-sm font-normal text-muted">{REASON[s.reason]}</span>
               </th>
-              <td className="py-2 pr-3 text-right tabular-nums">{formatQty(s.stockQty, s.unit)}</td>
-              <td className="py-2 pr-3 text-right tabular-nums">{nf.format(s.coverageDays)} {s.coverageDays === 1 ? "día" : "días"}</td>
-              <td className="py-2 pr-3 text-right font-bold tabular-nums">{formatQty(s.suggestedQty, s.unit)}</td>
+              <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">{formatQty(s.stockQty, s.unit)}</td>
+              <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">{nf.format(s.coverageDays)} {s.coverageDays === 1 ? "día" : "días"}</td>
+              <td className="whitespace-nowrap py-2 pr-3 text-right font-bold tabular-nums">{formatQty(s.suggestedQty, s.unit)}</td>
               {onRegister && (
                 <td className="py-1 text-right">
                   <Button variant="secondary" onClick={() => onRegister(s)} aria-label={`Registrar ingreso de ${s.name}: ${formatQty(s.suggestedQty, s.unit)}`}>
@@ -54,7 +54,7 @@ export function ReorderCard({ suggestions, onRegister }: { suggestions: ReorderS
           ))}
         </tbody>
       </table>
-      <ul className="flex flex-col gap-3 md:hidden">
+      <ul className="flex flex-col gap-3 @3xl:hidden">
         {suggestions.map((s) => (
           <li key={s.supplyId} className="flex flex-col gap-2 rounded-md border border-line bg-surface-2 p-3">
             <div>

@@ -37,9 +37,10 @@ function PhotoGrid({ items }: { items: PublicProduct[] }) {
                     height={600}
                     sizes={
                       i === 0
-                        ? "(min-width: 1024px) 760px, (min-width: 640px) 90vw, 100vw"
-                        : "(min-width: 1024px) 360px, (min-width: 640px) 45vw, 100vw"
+                        ? "(min-width: 1024px) 760px, (min-width: 640px) 90vw, 135vw"
+                        : "(min-width: 1024px) 480px, (min-width: 640px) 60vw, 135vw"
                     }
+                    quality={85}
                     className={`w-full object-cover transition-transform duration-[var(--dur-4)] ease-[var(--e-out)] group-hover:scale-[1.06] motion-reduce:transition-none ${
                       i === 0 ? "aspect-[4/3] sm:aspect-[16/9]" : "aspect-[4/3]"
                     }`}

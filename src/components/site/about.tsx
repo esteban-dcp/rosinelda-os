@@ -33,6 +33,7 @@ export async function About() {
                 width={art.width}
                 height={art.height}
                 sizes="(min-width: 768px) 40vw, 90vw"
+                quality={85}
                 className="h-auto w-full rounded-[1.1rem]"
               />
             </div>
@@ -61,7 +62,7 @@ export async function About() {
                 key={k}
                 className={`${STICKERS[i]!.tone} ${STICKERS[i]!.rot} rounded-[1.25rem] px-5 py-3 transition-transform duration-[var(--dur-3)] ease-[var(--e-bouncy)] hover:rotate-0 hover:scale-105 motion-reduce:transition-none`}
               >
-                <dt className="text-xs font-bold uppercase tracking-[0.14em] text-muted">{k}</dt>
+                <dt className="text-xs font-bold uppercase tracking-[0.14em] text-ink">{k}</dt>
                 <dd className="font-display text-2xl font-bold text-ink">{v}</dd>
               </div>
             ))}

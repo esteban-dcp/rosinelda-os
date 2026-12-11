@@ -39,7 +39,6 @@ export function MenuFilter({ tabs }: { tabs: MenuTab[] }) {
       <div className="sticky top-[5.9rem] z-30 -mx-4 mt-8 bg-surface/92 px-4 backdrop-blur-md md:top-[4.4rem]">
         <ul
           ref={listRef}
-          role="group"
           aria-label="Filtrar la carta por categoría"
           className="relative flex gap-1 overflow-x-auto py-2 [scrollbar-width:none]"
         >

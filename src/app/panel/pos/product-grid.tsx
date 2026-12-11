@@ -46,7 +46,8 @@ export function ProductGrid({
                     alt=""
                     fill
                     loading={i < 20 ? "eager" : undefined}
-                    sizes="(min-width: 1280px) 20vw, (min-width: 640px) 28vw, 45vw"
+                    sizes="(min-width: 1280px) 27vw, (min-width: 640px) 38vw, 60vw"
+                    quality={85}
                     className="object-cover transition-transform duration-[var(--dur-4)] ease-[var(--e-out)] group-enabled:group-hover:scale-[1.06] motion-reduce:transition-none"
                   />
                 ) : (
@@ -55,16 +56,6 @@ export function ProductGrid({
                     categoryKind={kindOf(p)}
                     className="absolute inset-0 m-auto size-[78%] transition-transform duration-[var(--dur-3)] ease-[var(--e-bouncy)] group-enabled:group-hover:-rotate-3 group-enabled:group-hover:scale-105 motion-reduce:transition-none"
                   />
-                )}
-                {badge && (
-                  <span
-                    className={cn(
-                      "absolute left-2 top-2 rounded-pill px-2.5 py-1 text-sm font-bold shadow-1",
-                      badge.kind === "agotado" ? "bg-error-bg text-error" : "bg-warning-bg text-warning",
-                    )}
-                  >
-                    {badge.label}
-                  </span>
                 )}
                 {inCart > 0 && (
                   <span
@@ -91,6 +82,18 @@ export function ProductGrid({
                   <PlusIcon width={20} height={20} />
                 </span>
               </div>
+              {/* Después del nombre y el precio (con espacio): el texto visible sigue el orden del aria-label. */}
+              {badge && " "}
+              {badge && (
+                <span
+                  className={cn(
+                    "absolute left-2 top-2 rounded-pill px-2.5 py-1 text-sm font-bold shadow-1",
+                    badge.kind === "agotado" ? "bg-error-bg text-error" : "bg-warning-bg text-warning",
+                  )}
+                >
+                  {badge.label}
+                </span>
+              )}
             </button>
           </li>
         );

@@ -217,7 +217,7 @@ export function PosView({ catalog, role }: { catalog: PosCatalog; role: Role }) 
             <h1 id="pos-titulo" className="font-display text-3xl font-semibold tracking-[-0.02em]">
               Punto de venta
             </h1>
-            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap">
+            <div className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap">
             {canBuild(builder) && (
               <Button
                 ref={builderBtnRef}
@@ -232,7 +232,7 @@ export function PosView({ catalog, role }: { catalog: PosCatalog; role: Role }) 
                 Armar helado
               </Button>
             )}
-            <div className="relative w-full sm:w-80">
+            <div className="relative w-full min-w-0 sm:w-80">
               <label htmlFor="pos-buscar" className="sr-only">
                 Buscar producto
               </label>
@@ -329,7 +329,7 @@ export function PosView({ catalog, role }: { catalog: PosCatalog; role: Role }) 
       </div>
 
       {/* Celular/tablet vertical: barra inferior que abre el pedido como hoja. */}
-      <div className="fixed inset-x-0 bottom-[3.6rem] z-30 px-3 pb-2 md:bottom-0 md:pb-3 lg:hidden">
+      <div className="fixed inset-x-0 bottom-[3.6rem] z-30 px-3 pb-2 md:bottom-0 md:left-64 md:pb-3 lg:hidden">
         <Button size="lg" className="w-full justify-between rounded-pill pl-2 shadow-lift" onClick={() => setSheetOpen(true)}>
           <span className="flex items-center gap-3">
             <CartBadge count={count} bump={bump} inverted />

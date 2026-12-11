@@ -319,11 +319,11 @@ function PromotionForm({
         </fieldset>
 
         <label className="flex min-h-11 items-center gap-3 text-base font-semibold">
-          <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} className="size-5 accent-[var(--primary-strong)]" />
+          <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} className="size-5 shrink-0 accent-[var(--primary-strong)]" />
           Activa (se aplica en el punto de venta mientras esté vigente)
         </label>
         <label className="flex min-h-11 items-center gap-3 text-base font-semibold">
-          <input type="checkbox" checked={showOnSite} onChange={(e) => setShowOnSite(e.target.checked)} className="size-5 accent-[var(--primary-strong)]" />
+          <input type="checkbox" checked={showOnSite} onChange={(e) => setShowOnSite(e.target.checked)} className="size-5 shrink-0 accent-[var(--primary-strong)]" />
           Mostrar en el sitio público
         </label>
 

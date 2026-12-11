@@ -129,19 +129,20 @@ export function Hero() {
                 fill
                 priority
                 fetchPriority="high"
-                sizes="(min-width: 1024px) 420px, 80vw"
+                sizes="(min-width: 1024px) 1170px, 225vw"
+                quality={85}
                 className="object-cover object-[52%_50%] scale-[1.35]"
               />
             </div>
           )}
           {side1 && (
             <div className="absolute -left-1 bottom-0 w-[38%] -rotate-[7deg] rounded-[1.25rem] bg-surface p-1.5 shadow-lift transition-transform duration-[var(--dur-3)] ease-[var(--e-spring)] hover:-rotate-2 motion-reduce:transition-none sm:-left-4">
-              <Image src={side1.url} alt={side1.alt} width={400} height={300} sizes="200px" className="aspect-[4/3.4] w-full rounded-[0.9rem] object-cover" />
+              <Image src={side1.url} alt={side1.alt} width={400} height={300} sizes="270px" quality={85} className="aspect-[4/3.4] w-full rounded-[0.9rem] object-cover" />
             </div>
           )}
           {side2 && (
             <div className="absolute -right-1 top-[14%] w-[32%] rotate-[6deg] rounded-[1.25rem] bg-surface p-1.5 shadow-lift transition-transform duration-[var(--dur-3)] ease-[var(--e-spring)] hover:rotate-1 motion-reduce:transition-none sm:-right-3">
-              <Image src={side2.url} alt={side2.alt} width={400} height={300} sizes="170px" className="aspect-[3/3.6] w-full rounded-[0.9rem] object-cover" />
+              <Image src={side2.url} alt={side2.alt} width={400} height={300} sizes="320px" quality={85} className="aspect-[3/3.6] w-full rounded-[0.9rem] object-cover" />
             </div>
           )}
           <Fruit name="fresa" width={78} depth={50} rotate={-12} className="left-[6%] top-[4%]" />

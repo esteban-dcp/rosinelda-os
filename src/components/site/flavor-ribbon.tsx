@@ -13,7 +13,13 @@ export async function FlavorRibbon() {
   return (
     <section aria-label="Sabores de helado de paila" className="relative bg-primary text-on-primary">
       {flavors.length > 0 && (
-        <div className="overflow-x-auto overflow-y-hidden py-5 [scrollbar-width:none] sm:py-6">
+        <div
+          // Desplazable con teclado (axe scrollable-region-focusable): recibe foco y se mueve con las flechas.
+          tabIndex={0}
+          role="region"
+          aria-label="Lista de sabores (desplazable)"
+          className="overflow-x-auto overflow-y-hidden py-5 [scrollbar-width:none] focus-visible:outline-3 focus-visible:-outline-offset-4 focus-visible:outline-focus sm:py-6"
+        >
           <div className="sd-marquee flex w-max gap-3 pl-4 [--marquee-shift:-28%]">
             {[0, 1].map((copy) => (
               <ul key={copy} aria-hidden={copy === 1 || undefined} className="flex w-max gap-3">

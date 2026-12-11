@@ -70,7 +70,7 @@ export function DiscountControl({
   }
 
   const segment =
-    "press inline-flex min-h-11 flex-1 cursor-pointer items-center justify-center rounded-pill px-4 font-semibold text-ink has-checked:bg-primary has-checked:text-on-primary has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus";
+    "press inline-flex min-h-11 flex-1 cursor-pointer items-center justify-center whitespace-nowrap rounded-pill px-3 font-semibold text-ink has-checked:bg-primary has-checked:text-on-primary has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus";
 
   if (open) {
     return (

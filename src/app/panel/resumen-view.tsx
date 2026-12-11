@@ -235,7 +235,7 @@ async function Dashboard({ preset, nowMs }: { preset: Preset; nowMs: number }) {
             </p>
           )}
           <p className="mt-3">
-            <Link href="/panel/inventario" className={linkCls}>{reorderCount > 0 ? "Ver sugerencia de reposición" : "Ver inventario"}</Link>
+            <Link href="/panel/inventario" className={`${linkCls} inline-flex min-h-11 items-center`}>{reorderCount > 0 ? "Ver sugerencia de reposición" : "Ver inventario"}</Link>
           </p>
         </Section>
 

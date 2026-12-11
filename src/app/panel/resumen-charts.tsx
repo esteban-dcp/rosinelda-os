@@ -136,7 +136,7 @@ export function PaymentChart({ rows, total }: { rows: DashboardData["byPayment"]
 
 const W = 480;
 const H = 150;
-const PAD_B = 22;
+const PAD_B = 4;
 const PAD_T = 6;
 
 /** Barras SVG por hora (hora de Guayaquil). Alternativa textual: aria-label + tabla solo para lectores de pantalla. */
@@ -170,12 +170,15 @@ export function HourlyChart({ rows }: { rows: DashboardData["byHour"] }) {
             </rect>
           );
         })}
-        {[0, 6, 12, 18, 23].map((h) => (
-          <text key={h} x={h * slot + slot / 2} y={H - 6} textAnchor="middle" fontSize="11" fill="currentColor">
-            {String(h).padStart(2, "0")}h
-          </text>
-        ))}
       </svg>
+      {/* Etiquetas del eje en HTML: no se encogen con el SVG en pantallas angostas. */}
+      <div aria-hidden className="relative mt-1 h-5 text-xs tabular-nums text-muted">
+        {[0, 6, 12, 18, 23].map((h) => (
+          <span key={h} className="absolute -translate-x-1/2" style={{ left: `${((h + 0.5) / 24) * 100}%` }}>
+            {String(h).padStart(2, "0")}h
+          </span>
+        ))}
+      </div>
       <table className="sr-only">
         <caption>Ventas por hora (hora de Guayaquil)</caption>
         <thead>

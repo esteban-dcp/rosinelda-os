@@ -117,7 +117,7 @@ export function PromocionesView({
       ) : (
         <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {visible.map((p) => (
-            <li key={p.id} className={cn("flex flex-col gap-3 rounded-lg border border-line bg-surface p-4", p.status !== "vigente" && "opacity-90")}>
+            <li key={p.id} className={cn("flex flex-col gap-3 rounded-lg border border-line bg-surface p-4", p.status !== "vigente" && "border-dashed border-line-strong")}>
               <div className="flex gap-3">
                 {p.imageUrl && (
                   <div className="relative size-20 shrink-0 overflow-hidden rounded-md bg-surface-2">

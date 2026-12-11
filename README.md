@@ -296,6 +296,8 @@ pnpm lint                                     # eslint
 pnpm build                                    # lo ejecuta también la CI
 ```
 
+Accesibilidad: `npx playwright test e2e/a11y.spec.ts` recorre sitio y panel con axe-core (WCAG 2 A/AA, claro/oscuro, celular/escritorio; solo lectura). Método, resultados y Lighthouse en [docs/accesibilidad.md](docs/accesibilidad.md).
+
 (`pnpm test` equivale a `vitest run`; con los flags indicados se limita la memoria.) Las pruebas de servicios corren contra una base libSQL real en archivo temporal, no contra mocks.
 
 | Archivo / carpeta | Pruebas | Qué cubre |

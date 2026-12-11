@@ -122,12 +122,12 @@ async function Results({ filters }: { filters: ListFilters }) {
   }
 
   return (
-    <section aria-label="Resultados">
+    <section aria-label="Resultados" className="@container">
       <p className="mb-3 text-sm text-muted" aria-live="polite">
         {total} {total === 1 ? "factura" : "facturas"} · página {filters.page} de {pages}
       </p>
 
-      <table className="hidden w-full border-collapse text-left md:table">
+      <table className="hidden w-full border-collapse text-left @3xl:table">
         <caption className="sr-only">Facturas, más recientes primero</caption>
         <thead>
           <tr className="border-b-2 border-line-strong text-sm text-muted">
@@ -157,7 +157,7 @@ async function Results({ filters }: { filters: ListFilters }) {
         </tbody>
       </table>
 
-      <ul className="flex flex-col gap-3 md:hidden">
+      <ul className="flex flex-col gap-3 @3xl:hidden">
         {rows.map((r) => (
           <li key={r.id}>
             <Link href={`/panel/facturas/${r.id}`} className="flex flex-col gap-2 rounded-lg border border-line bg-surface p-4 shadow-1 active:bg-surface-2">

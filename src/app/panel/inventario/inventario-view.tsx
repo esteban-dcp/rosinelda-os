@@ -141,7 +141,7 @@ async function HistoryTab({ filters }: { filters: HistoryFilters }) {
   const pages = Math.max(1, Math.ceil(total / HISTORY_PAGE_SIZE));
   const active = filters.supply || filters.type || filters.from || filters.to;
   return (
-    <section aria-label="Historial de movimientos">
+    <section aria-label="Historial de movimientos" className="@container">
       <form method="get" role="search" aria-label="Filtrar movimientos" className="mb-5 grid gap-3 rounded-lg border border-line bg-surface p-4 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_1fr_auto] lg:items-end">
         <input type="hidden" name="tab" value="historial" />
         <label className="flex flex-col gap-1.5 text-sm font-semibold">
@@ -191,7 +191,7 @@ async function HistoryTab({ filters }: { filters: HistoryFilters }) {
           <p className="mb-3 text-sm text-muted" aria-live="polite">
             {total} {total === 1 ? "movimiento" : "movimientos"} · página {filters.page} de {pages}
           </p>
-          <table className="hidden w-full border-collapse text-left md:table">
+          <table className="hidden w-full border-collapse text-left @3xl:table">
             <caption className="sr-only">Movimientos de stock, más recientes primero</caption>
             <thead>
               <tr className="border-b-2 border-line-strong text-sm text-muted">
@@ -216,7 +216,7 @@ async function HistoryTab({ filters }: { filters: HistoryFilters }) {
               ))}
             </tbody>
           </table>
-          <ul className="flex flex-col gap-3 md:hidden">
+          <ul className="flex flex-col gap-3 @3xl:hidden">
             {rows.map((m) => (
               <li key={m.id} className="flex flex-col gap-1.5 rounded-lg border border-line bg-surface p-4 shadow-1">
                 <div className="flex items-start justify-between gap-2">
