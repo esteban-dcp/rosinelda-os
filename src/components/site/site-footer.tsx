@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { WaveEdge } from "@/components/brand/drip";
-import { VibeSeal } from "@/components/brand/vibe-seal";
+import { BrandMark } from "@/components/brand/brand-mark";
 import { getPublicSettings } from "@/lib/services/public-site-data";
 import { facebookUrl, instagramUrl, mapsUrl, telHref } from "@/lib/site-links";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -30,7 +30,7 @@ export async function SiteFooter() {
       <div className="bg-cocoa">
         <div className="mx-auto grid max-w-6xl gap-12 px-4 pb-10 pt-8 md:grid-cols-[1.4fr_1fr_1fr] md:pt-10">
           <div>
-            <p className="max-w-md text-balance font-display text-4xl font-semibold leading-[1.02] tracking-[-0.03em] sm:text-5xl">
+            <p className="max-w-md text-balance font-display text-4xl font-extrabold leading-[1.02] tracking-[-0.03em] sm:text-5xl">
               ¿Se te antojó? <span className="italic text-accent">Pasa por uno.</span>
             </p>
             <p className="mt-4 max-w-sm text-on-cocoa-muted">
@@ -84,7 +84,9 @@ export async function SiteFooter() {
                 )}
               </ul>
             </div>
-            <VibeSeal size={112} tone="cream" spin={-240} />
+            <span className="grid size-32 shrink-0 place-items-center rounded-full bg-plate p-2.5 shadow-lift ring-4 ring-brand-2">
+              <BrandMark size={104} className="h-full w-auto" />
+            </span>
           </div>
         </div>
         <div className="border-t border-on-cocoa/15 py-5 text-center text-sm text-on-cocoa-muted">

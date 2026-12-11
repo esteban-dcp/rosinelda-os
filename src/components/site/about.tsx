@@ -41,7 +41,7 @@ export async function About() {
           </Reveal>
         )}
         <Reveal delayMs={80}>
-          <h2 id="titulo-nosotros" className="text-balance font-display text-4xl font-semibold leading-[1.02] tracking-[-0.03em] sm:text-5xl">
+          <h2 id="titulo-nosotros" className="text-balance font-display text-4xl font-extrabold leading-[1.02] tracking-[-0.03em] sm:text-5xl">
             Una heladería de barrio, en Ibarra desde <span className="italic text-primary-text">{s.since}</span>
           </h2>
           <div className="mt-6 max-w-[60ch] space-y-4 text-lg leading-relaxed">
@@ -62,7 +62,7 @@ export async function About() {
                 className={`${STICKERS[i]!.tone} ${STICKERS[i]!.rot} rounded-[1.25rem] px-5 py-3 transition-transform duration-[var(--dur-3)] ease-[var(--e-bouncy)] hover:rotate-0 hover:scale-105 motion-reduce:transition-none`}
               >
                 <dt className="text-xs font-bold uppercase tracking-[0.14em] text-muted">{k}</dt>
-                <dd className="font-display text-2xl font-semibold text-ink">{v}</dd>
+                <dd className="font-display text-2xl font-bold text-ink">{v}</dd>
               </div>
             ))}
           </dl>

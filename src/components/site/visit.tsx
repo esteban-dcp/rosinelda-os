@@ -61,7 +61,9 @@ function StylizedMap({ address }: { address: string }) {
       {/* pin con el logo: rebota un poco al pasar el cursor */}
       <span className="absolute left-[41%] top-[45%] flex -translate-x-1/2 -translate-y-full flex-col items-center transition-transform duration-[var(--dur-3)] ease-[var(--e-bouncy)] group-hover:-translate-y-[110%] motion-reduce:transition-none">
         <span className="rounded-full bg-primary p-1 shadow-lift">
-          <BrandMark size={56} variant="mark" className="size-14 rounded-full" />
+          <span className="grid size-14 place-items-center rounded-full bg-plate">
+            <BrandMark size={40} variant="mark" alt="" className="h-10 w-auto" />
+          </span>
         </span>
         <span aria-hidden className="-mt-1 size-0 border-x-[10px] border-t-[14px] border-x-transparent border-t-primary" />
       </span>
@@ -80,7 +82,7 @@ export async function Visit() {
     <section id="visitanos" aria-labelledby="titulo-visitanos" className="mx-auto max-w-6xl px-4 py-16 md:py-24">
       <div className="grid items-center gap-12 lg:grid-cols-[5fr_6fr]">
         <Reveal>
-          <h2 id="titulo-visitanos" className="font-display text-4xl font-semibold leading-[1.02] tracking-[-0.03em] sm:text-5xl">
+          <h2 id="titulo-visitanos" className="font-display text-4xl font-extrabold leading-[1.02] tracking-[-0.03em] sm:text-5xl">
             Te esperamos en <span className="italic text-primary-text">Ibarra</span>
           </h2>
           {s.address && (
@@ -98,7 +100,7 @@ export async function Visit() {
                 </p>
                 <OpenStatus hours={s.hours} className="bg-surface" />
               </div>
-              <p className="mt-2 font-display text-2xl font-semibold" data-num>
+              <p className="mt-2 font-display text-2xl font-bold" data-num>
                 {s.hours}
               </p>
             </div>

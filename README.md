@@ -326,15 +326,15 @@ La suite **crea ventas reales**: ejecútela solo contra una base de demostració
 ## 8. Vibe Pack
 
 <!-- VIBE-PACK -->
-El pack de marca se aplica por **tokens**, sin tocar componentes (guía completa en [`docs/design-system.md`](docs/design-system.md)):
+El Vibe Pack oficial (logo, guía visual y fuente) está aplicado en toda la app por **tokens** (guía completa en [`docs/design-system.md`](docs/design-system.md)):
 
 | Elemento | Dónde | Cómo cambiarlo |
 |---|---|---|
-| Logo SVG | `src/components/brand/brand-mark.tsx` (hoy usa `public/brand/logo.webp`, provisional) | Reemplazar el contenido por el SVG manteniendo las props `size` y `variant`. Buscar `VIBE-PACK:`. |
-| Paleta de 3 colores | `--brand-1..3` en `src/styles/brand.css` (hoy `#E81F76`, `#6BC4E8`, `#F5CE3E`) | Editar los 3 HEX y correr `contrast.test.ts`; falla si algo baja de AA. |
-| Micro-animación | `--motion-*` y `.vp-reveal` en `brand.css`; componente `Reveal` en `src/components/brand/motion.tsx` | Ajustar duración/curva o reemplazar `Reveal` manteniendo su API. |
+| Logo SVG | `public/brand/logo.svg` (vectorial, 7 HEX del logo), `emblem.svg` (helado, para ≤ 64 px), `src/app/icon.svg`, `apple-icon.png`, `opengraph-image.png`; componentes `BrandMark` (estático) y `LogoSvg` (inline) | Optimizar el nuevo SVG con `pnpm dlx svgo@3 --config scripts/svgo.logo.mjs -i <logo.svg> -o public/brand/logo.svg` y regenerar todo con `node scripts/logo-assets.mjs`. |
+| Paleta de 3 colores | `--brand-1..3` en `src/styles/brand.css`: **rojo `#BB1F34`** (CTA), **celeste `#7DCBE3`** (fondos frescos), **amarillo `#FBD356`** (promos). Café `#61340E`/`#875C38`, beige `#D9C090` y blanco son neutros del logo | Editar los HEX, copiar el rojo a `brand-meta.ts` y correr `contrast.test.ts` (falla si algo baja de AA). |
+| Micro-animación | `LogoReveal` (`src/components/brand/logo-reveal.tsx`) + `.vp-logo` en `motion.css`: el logo se arma por colores al cargar (≤ 1,2 s) y se vuelve a armar al pasar el cursor por el logo de la cabecera | Reemplazar el componente manteniendo sus props o cambiar los keyframes `vp-logo-*`. |
+| Fuente | Open Sans (respaldo oficial de Myriad Pro, que es comercial) vía `next/font/google` en `src/app/layout.tsx` | Cambiar la familia en `layout.tsx` y `--font-*` en `brand.css`. |
 
-> Pendiente: completar esta sección con el logo, la paleta y la animación definitivos cuando se aplique el pack oficial.
 <!-- /VIBE-PACK -->
 
 ---

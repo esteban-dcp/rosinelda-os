@@ -9,9 +9,7 @@ import { Gallery } from "@/components/site/gallery";
 import { Visit } from "@/components/site/visit";
 import { JsonLd } from "@/components/site/json-ld";
 import { Skeleton } from "@/components/ui/skeleton";
-import { siteArt } from "@/lib/site-media";
 
-const cover = siteArt("portada");
 const description =
   "Heladería, frutería y cafetería artesanal en Ibarra desde 1988. Helado de paila, copas, crepes, waffles y productos 100% naturales.";
 
@@ -24,7 +22,6 @@ export const metadata: Metadata = {
     description,
     type: "website",
     locale: "es_EC",
-    images: cover ? [{ url: cover.url, width: cover.width, height: cover.height, alt: cover.alt }] : undefined,
   },
   twitter: { card: "summary_large_image" },
 };

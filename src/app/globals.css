@@ -9,14 +9,12 @@ body {
   caret-color: var(--primary-text);
 }
 
-/* Fraunces con los ejes "SOFT" y "WONK": letra blanda, como crema recién servida. */
+/* Títulos en Open Sans (respaldo oficial de Myriad Pro): pesos altos y tracking cerrado. */
 h1,
 h2,
 h3,
 .font-display {
   font-family: var(--font-display);
-  font-variation-settings: "SOFT" 100, "WONK" 1;
-  font-optical-sizing: auto;
 }
 
 /* Superficies del navegador también con la marca */
@@ -26,7 +24,7 @@ h3,
 }
 html {
   scroll-padding-top: 6.5rem; /* cabecera sticky */
-  scrollbar-color: color-mix(in srgb, var(--brand-1) 45%, var(--line)) transparent;
+  scrollbar-color: color-mix(in srgb, var(--rosi-cafe-claro) 55%, var(--line)) transparent;
   -webkit-tap-highlight-color: transparent;
 }
 

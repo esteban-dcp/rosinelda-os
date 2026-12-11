@@ -1,28 +1,31 @@
-import Image from 'next/image';
+import Image from "next/image";
 
 export interface BrandMarkProps {
-  /** Lado en px del logo. */
+  /** Alto en px del logo. */
   size?: number;
-  /** 'full' = logo con nombre; 'mark' = solo isotipo. Hoy ambos usan el mismo archivo. */
-  variant?: 'full' | 'mark';
+  /** 'full' = logo completo con nombre y lema; 'mark' = emblema (helado + "desde 1988") para ≤ 64 px. */
+  variant?: "full" | "mark";
   className?: string;
+  /** Texto alternativo; cadena vacía si hay un nombre visible al lado. */
+  alt?: string;
 }
 
+// Proporciones de public/brand/logo.svg (2272×2364) y public/brand/emblem.svg (1002×1246).
+const RATIO = { full: 2272 / 2364, mark: 1002 / 1246 } as const;
+
 /**
- * VIBE-PACK: logo. Hoy renderiza public/brand/logo.webp (provisional).
- * Para sustituirlo por el SVG del Vibe Pack: reemplazar el <Image> por el SVG
- * (inline o /brand/logo.svg) manteniendo estas props y el alt.
+ * VIBE-PACK: logo estático (SVG del Vibe Pack como <img>, se cachea una vez).
+ * Para la versión animada usar LogoReveal. Para sustituir el logo: ver docs/design-system.md.
  */
-export function BrandMark({ size = 96, variant = 'full', className }: BrandMarkProps) {
+export function BrandMark({ size = 96, variant = "full", className, alt = "La Rosinelda, heladería artesanal desde 1988" }: BrandMarkProps) {
   return (
     <Image
-      src="/brand/logo.webp"
-      alt="La Rosinelda, heladería artesanal"
-      width={size}
+      src={variant === "full" ? "/brand/logo.svg" : "/brand/emblem.svg"}
+      alt={alt}
+      width={Math.round(size * RATIO[variant])}
       height={size}
       data-variant={variant}
       className={className}
-      priority={size >= 96}
     />
   );
 }

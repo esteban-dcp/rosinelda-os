@@ -48,7 +48,29 @@ const TEXT_PAIRS: [string, string][] = [
   ['error-fg', 'surface'],
   ['on-cocoa', 'cocoa'], // pie de página y bandas de chocolate
   ['on-cocoa-muted', 'cocoa'],
+  // Vibe Pack: texto café sobre amarillo y celeste (nunca blanco), blanco sobre rojo
+  ['rosi-cafe', 'brand-3'],
+  ['rosi-cafe', 'brand-2'],
+  ['rosi-cafe', 'rosi-beige'],
+  ['on-primary', 'brand-1'],
+  ['rosi-cafe', 'rosi-blanco'], // logo sobre su plato
 ];
+
+// [elemento, fondo]: texto grande o componentes de UI, mínimo 3:1 (WCAG 1.4.11).
+const UI_PAIRS: [string, string][] = [
+  ['line-strong', 'surface'],
+  ['focus-ring', 'surface'],
+  ['focus-ring', 'surface-2'],
+  ['brand-1', 'surface'], // CTA rojo sobre la superficie
+  ['primary-text', 'surface-2'],
+];
+
+describe('Vibe Pack', () => {
+  it('blanco sobre amarillo o celeste no llega a AA (por eso el texto encima es café)', () => {
+    expect(ratio('#ffffff', token('brand-3', 'light'))).toBeLessThan(4.5);
+    expect(ratio('#ffffff', token('brand-2', 'light'))).toBeLessThan(4.5);
+  });
+});
 
 for (const mode of ['light', 'dark'] as const) {
   describe(`contraste AA (${mode})`, () => {
@@ -58,9 +80,8 @@ for (const mode of ['light', 'dark'] as const) {
     it('botón destructivo (blanco sobre danger-solid) >= 4.5:1', () => {
       expect(ratio('#ffffff', token('danger-solid', mode))).toBeGreaterThanOrEqual(4.5);
     });
-    it('borde de controles y foco >= 3:1 sobre la superficie (WCAG 1.4.11)', () => {
-      expect(ratio(token('line-strong', mode), token('surface', mode))).toBeGreaterThanOrEqual(3);
-      expect(ratio(token('focus-ring', mode), token('surface', mode))).toBeGreaterThanOrEqual(3);
+    it.each(UI_PAIRS)('%s sobre %s >= 3:1 (UI / texto grande)', (fg, bg) => {
+      expect(ratio(token(fg, mode), token(bg, mode))).toBeGreaterThanOrEqual(3);
     });
   });
 }

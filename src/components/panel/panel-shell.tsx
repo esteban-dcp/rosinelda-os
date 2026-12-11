@@ -20,10 +20,12 @@ export async function PanelShell({ children }: { children: ReactNode }) {
     <div className="flex min-h-dvh flex-col md:flex-row">
       <aside className="relative flex items-center gap-3 border-b border-line bg-surface-2 px-3 py-2 md:sticky md:top-0 md:h-dvh md:w-64 md:shrink-0 md:flex-col md:items-stretch md:gap-5 md:border-b-0 md:border-r md:p-4">
         <div className="flex min-w-0 flex-1 items-center gap-3 md:flex-none">
-          <BrandMark size={44} variant="mark" className="size-10 shrink-0 rounded-full shadow-2 md:size-11" />
+          <span className="grid size-11 shrink-0 place-items-center rounded-full bg-plate shadow-2 ring-2 ring-brand-3 md:size-16">
+            <BrandMark size={44} variant="mark" alt="La Rosinelda" className="h-8 w-auto md:h-12" />
+          </span>
           <div className="min-w-0 leading-none">
-            <p className="font-display text-xl font-semibold italic tracking-tight text-primary-text">Rosinelda</p>
-            <p className="mt-0.5 text-xs font-bold uppercase tracking-[0.18em] text-muted">Mostrador</p>
+            <p className="font-display text-lg font-extrabold tracking-tight text-ink">Mostrador</p>
+            <p className="mt-1 text-xs font-bold uppercase tracking-[0.18em] text-muted">Panel interno</p>
           </div>
         </div>
         <div className="hidden items-center gap-3 rounded-[1.1rem] bg-surface p-2.5 shadow-1 md:flex">

@@ -3,35 +3,44 @@
  * Claro/oscuro con light-dark(): cada token se define UNA sola vez.
  *   - por defecto sigue prefers-color-scheme
  *   - [data-theme="light"|"dark"] en <html> lo fuerza
- * Tipografía: Fraunces (títulos) y Source Sans 3 (texto) sustituyen a Harrington y Myriad Pro (propietarias).
+ * Paleta oficial de la guía visual (7 HEX del logo). Vibe Pack = rojo, celeste y amarillo;
+ * cafés, beige y blanco son neutros del logo para texto y superficies.
+ * Tipografía: Open Sans (respaldo oficial de Myriad Pro, que es comercial).
  */
 
 :root {
   color-scheme: light dark;
 
-  /* VIBE-PACK: paleta. Cambiar SOLO estos 3 HEX (y revisar contrast.test.ts). */
-  --brand-1: #e81f76; /* primario  (magenta) */
-  --brand-2: #6bc4e8; /* secundario (celeste) */
-  --brand-3: #f5ce3e; /* acento    (amarillo) */
+  /* VIBE-PACK: paleta. Los 3 colores de marca del Vibe Pack (HEX exactos de la guía).
+     Cambiar SOLO estos 3 (y revisar contrast.test.ts y brand-meta.ts). */
+  --brand-1: #bb1f34; /* rojo: botones, CTA y acentos fuertes */
+  --brand-2: #7dcbe3; /* celeste: fondos y detalles frescos (texto encima: café, nunca blanco) */
+  --brand-3: #fbd356; /* amarillo: resaltes y promociones (texto encima: café, nunca blanco) */
 
-  /* Superficies y texto (ambiente cálido de heladería artesanal) */
-  --surface: light-dark(#fffbf6, #1b1217);
-  --surface-2: light-dark(#fff1e0, #2a1d25);
-  --ink: light-dark(#2b1b24, #fbeff3);
-  --ink-muted: light-dark(#6a5360, #c4aeb8);
-  --line: light-dark(#ebdccb, #43303b);
-  --line-strong: light-dark(#8f7a82, #9a8590); /* bordes de controles: >= 3:1 */
+  /* Neutros del logo (guía visual). Constantes: el logo los usa tal cual en claro y oscuro. */
+  --rosi-cafe: #61340e; /* títulos y texto */
+  --rosi-cafe-claro: #875c38; /* detalles y texto secundario */
+  --rosi-beige: #d9c090; /* fondos suaves y tarjetas */
+  --rosi-blanco: #ffffff; /* fondo principal; también el "plato" detrás del logo */
 
-  /* Derivados de marca con contraste AA (los HEX de marca puros no dan 4.5:1 con blanco) */
+  /* Superficies y texto: crema y café en claro; café muy oscuro derivado en oscuro */
+  --surface: light-dark(#fffcf6, #1a0e06);
+  --surface-2: light-dark(#f8f0e1, #2b1a0d);
+  --ink: light-dark(#61340e, #fff4e3);
+  --ink-muted: light-dark(#875c38, #d9c090);
+  --line: light-dark(#eadcc2, #45301d);
+  --line-strong: light-dark(#a07e5e, #8f7458); /* bordes de controles: >= 3:1 */
+
+  /* Derivados de marca con contraste AA */
   --primary: var(--brand-1);
-  --primary-strong: #c20f5c; /* fondo de botón primario */
+  --primary-strong: #bb1f34; /* fondo de botón primario (blanco encima: 6,2:1) */
   --on-primary: #ffffff;
-  --primary-text: light-dark(#b80e57, #ff7aae); /* texto/enlaces de marca sobre superficie */
+  --primary-text: light-dark(#bb1f34, #ff8f96); /* texto/enlaces de marca sobre superficie */
   --secondary: var(--brand-2);
-  --on-secondary: #1b1217;
+  --on-secondary: #61340e;
   --accent: var(--brand-3);
-  --on-accent: #1b1217;
-  --focus-ring: light-dark(#1f5fbf, #8cc4ff);
+  --on-accent: #61340e;
+  --focus-ring: light-dark(#1d6c88, #9ad8ec); /* celeste profundo: visible sobre crema y sobre rojo */
 
   /* Estados */
   --success-fg: light-dark(#17653a, #7be0a0);
@@ -40,16 +49,16 @@
   --warning-bg: light-dark(#fff0c7, #3a2c08);
   --error-fg: light-dark(#a3121f, #ff9aa2);
   --error-bg: light-dark(#fde6e8, #3c141a);
-  --danger-solid: #b3121f; /* botón destructivo con texto blanco */
+  --danger-solid: #a3121f; /* botón destructivo con texto blanco */
 
-  /* Chocolate del logo: chorreados, pie de página y sello. Neutro derivado, no forma parte del Vibe Pack. */
-  --cocoa: light-dark(#4a2618, #120a0d);
-  --on-cocoa: #fff3e4;
-  --on-cocoa-muted: #e9cdb8;
+  /* Café del logo: chorreados, pie de página y bandas. En oscuro, café casi negro. */
+  --cocoa: light-dark(#61340e, #2e1a0b);
+  --on-cocoa: #fff4e3;
+  --on-cocoa-muted: #d9c090;
   /* Tintes suaves de marca para fondos y halos (derivados: cambian solos con el Vibe Pack) */
-  --brand-1-soft: color-mix(in srgb, var(--brand-1) 12%, var(--surface));
-  --brand-2-soft: color-mix(in srgb, var(--brand-2) 22%, var(--surface));
-  --brand-3-soft: color-mix(in srgb, var(--brand-3) 30%, var(--surface));
+  --brand-1-soft: color-mix(in srgb, var(--brand-1) 10%, var(--surface));
+  --brand-2-soft: color-mix(in srgb, var(--brand-2) 26%, var(--surface));
+  --brand-3-soft: color-mix(in srgb, var(--brand-3) 34%, var(--surface));
   --selection: color-mix(in srgb, var(--brand-3) 70%, var(--surface));
 
   /* Radios */
@@ -58,19 +67,22 @@
   --r-lg: 1.25rem;
   --r-pill: 999px;
 
-  /* Sombras (tintadas con el magenta de marca) */
-  --sh-1: 0 1px 2px color-mix(in srgb, var(--brand-1) 14%, transparent);
-  --sh-2: 0 6px 16px color-mix(in srgb, var(--brand-1) 16%, transparent);
-  --sh-3: 0 18px 40px color-mix(in srgb, var(--brand-1) 22%, transparent);
+  /* Sombras (tintadas con el café del logo) */
+  --sh-1: 0 1px 2px color-mix(in srgb, var(--rosi-cafe) 14%, transparent);
+  --sh-2: 0 6px 16px color-mix(in srgb, var(--rosi-cafe) 16%, transparent);
+  --sh-3: 0 18px 40px color-mix(in srgb, var(--rosi-cafe) 22%, transparent);
   /* Sombra de "objeto sobre el mostrador": contacto corto + difusa cálida */
-  --sh-lift: 0 2px 4px color-mix(in srgb, var(--cocoa) 12%, transparent), 0 22px 44px -12px color-mix(in srgb, var(--brand-1) 30%, transparent);
+  --sh-lift: 0 2px 4px color-mix(in srgb, var(--rosi-cafe) 14%, transparent), 0 22px 44px -12px color-mix(in srgb, var(--rosi-cafe) 30%, transparent);
 
   /* Espaciado semántico */
   --space-page: 1rem;
   --space-section: 3rem;
   --tap-min: 2.75rem; /* 44 px: objetivo táctil mínimo */
 
-  /* VIBE-PACK: micro-animación (duración/curva; componentes en components/brand/motion.tsx y vibe-seal.tsx) */
+  /* VIBE-PACK: micro-animación. Logo que se arma: components/brand/logo-reveal.tsx + .vp-logo en motion.css.
+     Aparición de secciones: components/brand/motion.tsx (.vp-reveal). */
+  --logo-duration: 520ms;
+  --logo-stagger: 85ms;
   --motion-duration: 420ms;
   --motion-ease: var(--e-spring);
   --motion-distance: 18px;
@@ -112,7 +124,7 @@
 .vp-skeleton {
   position: relative;
   overflow: hidden;
-  background: color-mix(in srgb, var(--brand-1) 6%, var(--surface-2));
+  background: color-mix(in srgb, var(--rosi-beige) 18%, var(--surface-2));
 }
 /* Brillo teñido de marca que cruza con transform (no anima el fondo). */
 .vp-skeleton::after {
@@ -133,6 +145,10 @@
   --color-brand-1: var(--brand-1);
   --color-brand-2: var(--brand-2);
   --color-brand-3: var(--brand-3);
+  --color-rosi-cafe: var(--rosi-cafe);
+  --color-rosi-cafe-claro: var(--rosi-cafe-claro);
+  --color-rosi-beige: var(--rosi-beige);
+  --color-plate: var(--rosi-blanco);
   --color-primary: var(--primary-strong);
   --color-primary-brand: var(--primary);
   --color-primary-text: var(--primary-text);
@@ -177,6 +193,6 @@
   --spacing-section: var(--space-section);
   --spacing-tap: var(--tap-min);
 
-  --font-display: var(--font-fraunces), Georgia, serif;
-  --font-sans: var(--font-source-sans), system-ui, sans-serif;
+  --font-display: var(--font-open-sans), system-ui, sans-serif;
+  --font-sans: var(--font-open-sans), system-ui, sans-serif;
 }

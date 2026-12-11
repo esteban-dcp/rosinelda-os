@@ -52,7 +52,7 @@ function dots(n: number, seed: number, box: [number, number, number, number]) {
 }
 
 /** Bola de helado con su "faldita" ondulada, centrada en cx y con la base en y. */
-function Scoop({ f, cx = 60, y = 64, r = 25, seed = 7 }: { f: Flavor; cx?: number; y?: number; r?: number; seed?: number }) {
+export function Scoop({ f, cx = 60, y = 64, r = 25, seed = 7 }: { f: Flavor; cx?: number; y?: number; r?: number; seed?: number }) {
   const bumps = 6;
   const w = (r * 2 + 2) / bumps;
   const left = cx - r - 1;
@@ -110,7 +110,7 @@ function Bowl({ children }: { children?: ReactNode }) {
   );
 }
 
-function Cone({ x = 0, y = 0, tilt = 0, f }: { x?: number; y?: number; tilt?: number; f: Flavor }) {
+export function Cone({ x = 0, y = 0, tilt = 0, f }: { x?: number; y?: number; tilt?: number; f: Flavor }) {
   const lines: ReactNode[] = [];
   for (const t of [0.2, 0.4, 0.6, 0.8]) {
     lines.push(<line key={`a${t}`} x1={42 + 36 * t} y1={58} x2={42 + 36 * t + 18 * (1 - t)} y2={58 + 46 * (1 - t)} />);
@@ -177,7 +177,7 @@ function draw(spec: ProductVisualSpec): ReactNode {
         </g>
       );
     case "sprinkles": {
-      const colors = ["#f48fb1", "#6bc4e8", "#f5ce3e", "#8bd17c", "#ffffff", "#c58bf0"];
+      const colors = ["#f48fb1", "#7dcbe3", "#fbd356", "#8bd17c", "#ffffff", "#c58bf0"];
       return (
         <Bowl>
           <path d="M30 66 C34 50 48 42 60 42 C72 42 86 50 90 66 Z" fill="#f3dcc0" />

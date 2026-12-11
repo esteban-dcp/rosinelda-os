@@ -25,7 +25,7 @@ export async function FlavorRibbon() {
                     <span className="rounded-full bg-surface p-0.5">
                       <ProductVisual name={name} categoryKind="sabor" className="size-11" />
                     </span>
-                    <span className="font-display text-xl font-semibold italic">{name}</span>
+                    <span className="font-display text-xl font-bold italic">{name}</span>
                   </li>
                 ))}
               </ul>

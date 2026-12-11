@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BrandMark } from "@/components/brand/brand-mark";
+import { LogoReveal } from "@/components/brand/logo-reveal";
 
 const NAV = [
   { href: "/#nosotros", label: "Nosotros" },
@@ -24,11 +24,14 @@ export function SiteHeader() {
       <div aria-hidden className="sd-header-bg absolute inset-0 border-b border-line bg-surface/90 shadow-1 backdrop-blur-md" />
       <div className="relative mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2">
         <Link href="/" className="press flex items-center gap-3 rounded-pill pr-2" aria-label="La Rosinelda, inicio">
+          {/* VIBE-PACK: el emblema se vuelve a armar al pasar el cursor o tocarlo */}
           <span className="sd-header-logo inline-flex origin-left">
-            <BrandMark size={52} variant="mark" className="size-13 rounded-full shadow-2" />
-          </span>
-          <span className="hidden font-display text-2xl font-semibold italic leading-none tracking-tight text-primary-text sm:block">
-            Rosinelda
+            <LogoReveal
+              variant="emblem"
+              playOnLoad={false}
+              title=""
+              className="size-14 items-center justify-center rounded-full bg-plate p-2 shadow-2 ring-2 ring-brand-3"
+            />
           </span>
         </Link>
         <nav aria-label="Secciones" className="hidden md:block">

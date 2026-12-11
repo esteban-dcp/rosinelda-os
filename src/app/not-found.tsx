@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { BrandMark } from "@/components/brand/brand-mark";
 import { DripEdge } from "@/components/brand/drip";
 
 export const metadata = { title: "Página no encontrada · La Rosinelda" };
@@ -30,11 +31,14 @@ export default function NotFound() {
   return (
     <main className="relative flex flex-1 flex-col items-center justify-center gap-5 overflow-hidden bg-surface-2 px-4 pb-20 pt-28 text-center">
       <DripEdge color="var(--primary-strong)" className="absolute inset-x-0 top-0" />
-      <p className="font-display text-8xl font-semibold italic leading-none tracking-[-0.04em] text-primary-text" data-num>
+      <Link href="/" aria-label="La Rosinelda, inicio" className="press grid size-28 place-items-center rounded-full bg-plate p-2 shadow-lift ring-4 ring-brand-3">
+        <BrandMark size={96} alt="" className="h-full w-auto" />
+      </Link>
+      <p className="font-display text-8xl font-extrabold italic leading-none tracking-[-0.04em] text-primary-text" data-num>
         404
       </p>
       <MeltedCone />
-      <h1 className="text-balance font-display text-4xl font-semibold tracking-[-0.03em]">Este sabor se nos acabó</h1>
+      <h1 className="text-balance font-display text-4xl font-extrabold tracking-[-0.03em]">Este sabor se nos acabó</h1>
       <p className="max-w-md text-lg text-muted">
         La página que buscas no existe o se derritió en el camino. Volvamos al mostrador.
       </p>

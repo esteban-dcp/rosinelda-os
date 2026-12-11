@@ -1,20 +1,15 @@
 import type { Metadata, Viewport } from "next";
-import { Fraunces, Source_Sans_3 } from "next/font/google";
+import { Open_Sans } from "next/font/google";
 import "./globals.css";
 import { siteUrl } from "@/lib/site-url";
 import { THEME_COLOR_DARK, THEME_COLOR_LIGHT } from "@/styles/brand-meta";
 
-// Sustitutas de Harrington (display) y Myriad Pro (texto), que son propietarias.
-// Fraunces variable con ejes SOFT/WONK: la letra "blanda" da el tono de crema.
-const fraunces = Fraunces({
-  variable: "--font-fraunces",
+// Fuente oficial: Myriad Pro (comercial, no se publica). Respaldo oficial de la guía visual: Open Sans,
+// variable (300–800) con cursiva, para títulos, menú, botones y texto.
+const openSans = Open_Sans({
+  variable: "--font-open-sans",
   subsets: ["latin"],
-  axes: ["SOFT", "WONK", "opsz"],
-});
-
-const sourceSans = Source_Sans_3({
-  variable: "--font-source-sans",
-  subsets: ["latin"],
+  style: ["normal", "italic"],
 });
 
 export const metadata: Metadata = {
@@ -34,7 +29,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="es"
-      className={`${fraunces.variable} ${sourceSans.variable} h-full antialiased`}
+      className={`${openSans.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">{children}</body>
     </html>

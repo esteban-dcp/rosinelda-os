@@ -51,7 +51,7 @@ function PhotoGrid({ items }: { items: PublicProduct[] }) {
                 )}
                 <PriceTag cents={p.priceCents} />
               </div>
-              <h4 className={`mt-4 font-display font-semibold leading-tight tracking-[-0.02em] ${i === 0 ? "text-3xl" : "text-2xl"}`}>
+              <h4 className={`mt-4 font-display font-bold leading-tight tracking-[-0.02em] ${i === 0 ? "text-3xl" : "text-2xl"}`}>
                 {p.name}
               </h4>
               {p.description && <p className="mt-1 max-w-[52ch] text-muted">{p.description}</p>}
@@ -76,7 +76,7 @@ function MenuList({ items, kind }: { items: PublicProduct[]; kind: string }) {
           />
           <div className="min-w-0 flex-1">
             <div className="flex items-baseline gap-2">
-              <h4 className="font-display text-xl font-semibold leading-tight">{p.name}</h4>
+              <h4 className="font-display text-xl font-bold leading-tight">{p.name}</h4>
               <span aria-hidden className="mb-1 min-w-4 flex-1 border-b-2 border-dotted border-line-strong/70" />
               <Price
                 cents={p.priceCents}
@@ -96,7 +96,7 @@ function Category({ c }: { c: PublicCategory }) {
   const photoLayout = withPhoto * 2 >= c.products.length;
   return (
     <section id={`cat-${slug(c.name)}`} aria-labelledby={`h-${slug(c.name)}`} className="pt-14">
-      <h3 id={`h-${slug(c.name)}`} className="mb-7 flex items-center gap-4 font-display text-3xl font-semibold tracking-[-0.02em] sm:text-4xl">
+      <h3 id={`h-${slug(c.name)}`} className="mb-7 flex items-center gap-4 font-display text-3xl font-extrabold tracking-[-0.02em] sm:text-4xl">
         {c.products[0] && <ProductVisual name={c.products[0].name} categoryKind={c.kind} className="size-12 shrink-0" />}
         {c.name}
         <span aria-hidden className="text-base font-normal text-muted" data-num>
@@ -113,7 +113,7 @@ export async function Menu() {
   return (
     <section id="menu" aria-labelledby="titulo-menu" className="mx-auto max-w-6xl px-4 py-16 md:py-24">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <h2 id="titulo-menu" className="font-display text-5xl font-semibold tracking-[-0.035em] sm:text-6xl">
+        <h2 id="titulo-menu" className="font-display text-5xl font-extrabold tracking-[-0.035em] sm:text-6xl">
           La <span className="italic text-primary-text">carta</span>
         </h2>
         <p className="text-muted">Precios sin IVA.</p>

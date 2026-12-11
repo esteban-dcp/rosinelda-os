@@ -3,13 +3,10 @@ import { cn } from "@/components/ui/cn";
 import { BrandMark } from "./brand-mark";
 
 /**
- * VIBE-PACK: micro-animación de marca. Sello circular con texto en trazo alrededor del logo
- * que gira lento con el desplazamiento de la página (CSS scroll-driven, .sd-spin en
- * src/styles/motion.css) y da media vuelta extra al pasar el cursor.
+ * Sello decorativo "desde 1988" (no es la micro-animación del Vibe Pack, que es LogoReveal).
+ * Anillo con texto en trazo alrededor del emblema del logo; gira lento con el desplazamiento
+ * (CSS scroll-driven, .sd-spin en src/styles/motion.css) y da media vuelta extra al pasar el cursor.
  * Sin soporte de scroll-timeline o con prefers-reduced-motion queda quieto.
- *
- * Para sustituirla: reemplazar este componente manteniendo sus props, o cambiar
- * el texto/colores aquí y la animación en motion.css (.sd-spin / .vp-seal).
  */
 export function VibeSeal({
   size = 160,
@@ -21,7 +18,7 @@ export function VibeSeal({
   size?: number;
   text?: string;
   className?: string;
-  /** brand: anillo magenta; cream: sobre fondos oscuros/marca. */
+  /** brand: anillo rojo; cream: anillo crema para fondos café o rojos. */
   tone?: "brand" | "cream";
   /** Grados que gira a lo largo de todo el scroll de la página. */
   spin?: number;
@@ -65,7 +62,9 @@ export function VibeSeal({
           </text>
         </svg>
       </div>
-      <BrandMark size={Math.round(size * 0.56)} variant="mark" className="absolute left-1/2 top-1/2 size-[56%] -translate-x-1/2 -translate-y-1/2 rounded-full" />
+      <div className="absolute left-1/2 top-1/2 grid size-[58%] -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-plate">
+        <BrandMark size={Math.round(size * 0.4)} variant="mark" alt="" className="h-[70%] w-auto" />
+      </div>
     </div>
   );
 }

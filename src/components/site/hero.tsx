@@ -2,7 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Fragment, Suspense } from "react";
 import { Fruit } from "@/components/brand/fruit";
-import { VibeSeal } from "@/components/brand/vibe-seal";
+import { LogoReveal } from "@/components/brand/logo-reveal";
 import { WaveEdge } from "@/components/brand/drip";
 import { getPublicSettings } from "@/lib/services/public-site-data";
 import { ArrowIcon, PinIcon } from "./icons";
@@ -43,12 +43,19 @@ export function Hero() {
       <Fruit name="naranja" width={130} depth={-50} rotate={-20} className="-left-8 top-28 hidden opacity-80 lg:block" />
       <div className="mx-auto grid max-w-6xl items-center gap-10 px-4 pb-6 pt-8 sm:pt-12 lg:grid-cols-[1.08fr_1fr] lg:gap-6 lg:pb-10 lg:pt-14">
         <div className="relative z-10">
-          <Suspense fallback={<div className="h-9" />}>
-            <HeroStatus />
-          </Suspense>
+          {/* VIBE-PACK: el logo se arma al cargar y otra vez al pasar el cursor (logo-reveal.tsx) */}
+          <div className="mb-6 flex items-center gap-4">
+            <LogoReveal
+              className="size-32 shrink-0 items-center justify-center rounded-full bg-plate p-3 shadow-lift ring-4 ring-brand-3 sm:size-40 lg:size-44"
+              svgClassName="h-full"
+            />
+            <Suspense fallback={<div className="h-9" />}>
+              <HeroStatus />
+            </Suspense>
+          </div>
           <h1
             id="titulo-hero"
-            className="mt-5 text-balance font-display text-[clamp(3rem,9.5vw,6rem)] font-semibold leading-[0.95] tracking-[-0.035em] text-ink"
+            className="text-balance font-display text-[clamp(2.75rem,8vw,5.25rem)] font-extrabold leading-[0.98] tracking-[-0.04em] text-ink"
           >
             {WORDS.map((w, i) => (
               <Fragment key={w}>
@@ -85,8 +92,11 @@ export function Hero() {
           </div>
         </div>
 
-        {/* Collage: copa en arco, dos fotos "polaroid", sello del Vibe Pack y fruta con parallax */}
+        {/* Collage: copa en arco, dos fotos "polaroid", discos de color y fruta con parallax */}
         <div className="relative mx-auto aspect-[5/5.4] w-full max-w-[30rem] sm:max-w-[32rem] lg:mr-0">
+          {/* Discos de color del Vibe Pack detrás de la copa: amarillo y celeste */}
+          <div aria-hidden className="absolute -right-6 -top-4 -z-10 aspect-square w-[62%] rounded-full bg-brand-3 sm:-right-12" />
+          <div aria-hidden className="absolute -left-6 bottom-[16%] -z-10 aspect-square w-[36%] rounded-full bg-brand-2 sm:-left-10" />
           {main && (
             <div className="absolute inset-x-[9%] top-0 bottom-[6%] overflow-hidden rounded-t-[999px] rounded-b-[2.5rem] bg-surface shadow-lift ring-8 ring-surface">
               <Image
@@ -110,7 +120,6 @@ export function Hero() {
               <Image src={side2.url} alt={side2.alt} width={400} height={300} sizes="170px" className="aspect-[3/3.6] w-full rounded-[0.9rem] object-cover" />
             </div>
           )}
-          <VibeSeal size={128} className="absolute -bottom-3 right-[4%] max-sm:[--seal:6rem]" />
           <Fruit name="fresa" width={78} depth={50} rotate={-12} className="left-[6%] top-[4%]" />
           <Fruit name="kiwi" width={70} depth={-34} className="right-[2%] top-[48%] max-sm:hidden" />
           <Fruit name="cereza" width={46} depth={60} rotate={8} className="left-[36%] -bottom-6" />

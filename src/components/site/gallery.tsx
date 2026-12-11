@@ -14,7 +14,7 @@ export function Gallery() {
     <section id="galeria" aria-labelledby="titulo-galeria" className="relative bg-surface-2">
       <WaveEdge color="var(--surface-2)" className="absolute inset-x-0 bottom-full -mb-px" />
       <div className="mx-auto max-w-6xl px-4 py-16 md:py-20">
-        <h2 id="titulo-galeria" className="font-display text-4xl font-semibold tracking-[-0.03em] sm:text-5xl">
+        <h2 id="titulo-galeria" className="font-display text-4xl font-extrabold tracking-[-0.03em] sm:text-5xl">
           Para <span className="italic text-primary-text">antojarse</span>
         </h2>
         <ul className="-mx-4 mt-10 flex snap-x snap-mandatory gap-5 overflow-x-auto px-4 pb-12 pt-4 [scrollbar-width:none] md:mx-0 md:grid md:grid-cols-4 md:gap-6 md:overflow-visible md:px-0">

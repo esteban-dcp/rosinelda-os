@@ -183,7 +183,37 @@ div.vp-word.flex { display: flex; }
   animation-delay: calc(var(--d, 0) * 90ms + 520ms);
 }
 
-/* ---------- Sello del Vibe Pack: media vuelta extra al pasar el cursor ---------- */
+/* ---------- VIBE-PACK: micro-animación protagonista. El logo se arma (logo-reveal.tsx) ----------
+ * Cada trazo sube y se asienta con resorte desde su base, escalonado por grupo de color (--g).
+ * data-play="load": armado completo al cargar. "a"/"b": re-armado más suave al pasar el cursor;
+ * alternar el nombre de la animación la reinicia. Solo transform/opacity. Total ≤ 1,2 s. */
+.vp-logo path {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+@keyframes vp-logo-in {
+  from { opacity: 0; transform: translateY(32%) scale(0.55); }
+}
+@keyframes vp-logo-again-a {
+  from { opacity: 0.15; transform: translateY(18%) scale(0.8); }
+}
+@keyframes vp-logo-again-b {
+  from { opacity: 0.15; transform: translateY(18%) scale(0.8); }
+}
+.vp-logo[data-play="load"] path {
+  animation: vp-logo-in var(--logo-duration) var(--e-spring) both;
+  animation-delay: calc(var(--g, 0) * var(--logo-stagger) + 80ms);
+}
+.vp-logo[data-play="a"] path,
+.vp-logo[data-play="b"] path {
+  animation: vp-logo-again-a calc(var(--logo-duration) * 0.85) var(--e-bouncy) both;
+  animation-delay: calc(var(--g, 0) * var(--logo-stagger) * 0.7);
+}
+.vp-logo[data-play="b"] path {
+  animation-name: vp-logo-again-b;
+}
+
+/* ---------- Sello decorativo "desde 1988": media vuelta extra al pasar el cursor ---------- */
 .vp-seal-ring {
   transition: transform var(--dur-4) var(--e-spring);
 }
@@ -307,6 +337,7 @@ div.vp-word.flex { display: flex; }
   .vp-sheen::after {
     display: none;
   }
+  .vp-logo path,
   .vp-word,
   .vp-drip-once .dr,
   .vp-pop,
