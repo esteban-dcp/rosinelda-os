@@ -8,11 +8,15 @@
  * - Un pago no aprobado no crea venta: solo deja su intento (sale_id NULL).
  * - El nombre y el precio salen SIEMPRE de la BD (el cliente solo manda ids y cantidades).
  * - Anular devuelve el stock con movimientos 'anulacion' y nunca borra filas.
+ * - Idempotencia: con `idempotencyKey`, reintentar un cobro ya registrado devuelve la
+ *   MISMA venta/factura (`replayed: true`) sin escribir nada; un rechazo o un faltante de
+ *   stock no crean venta y por tanto no consumen la clave.
  *
  * Concurrencia: las transacciones de escritura de libSQL usan BEGIN IMMEDIATE,
  * por lo que se serializan; toda la lectura (productos, precios, stock, ajustes)
  * ocurre DENTRO de la transacción para no decidir con datos obsoletos.
  */
+import { createHash } from "node:crypto";
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db/client";
 import {
@@ -53,6 +57,8 @@ export type CreateSaleInput = {
   customerId?: string;
   lines: { productId: string; qty: number }[];
   payment: PaymentInput;
+  /** UUID (o 16-64 caracteres alfanuméricos/guiones) generado por el POS por intento de cobro. */
+  idempotencyKey?: string;
 };
 
 export type Sale = typeof sales.$inferSelect;
@@ -67,6 +73,8 @@ export type CreateSaleResult =
       invoice: Invoice;
       totals: Totals;
       changeCents: number;
+      /** true si la venta ya existía para esa clave de idempotencia (no se escribió nada). */
+      replayed?: boolean;
     }
   | {
       ok: false;
@@ -107,6 +115,7 @@ export const MAX_LINES = 50;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 const MIN_REASON_LENGTH = 5;
+const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9-]{16,64}$/; // incluye los UUID
 
 // ───────────── helpers ─────────────
 
@@ -183,6 +192,116 @@ function validatePaymentShape(p: PaymentInput): void {
   if (!ok) throw new DomainError("PAGO_INVALIDO", "Datos de pago inválidos.");
 }
 
+function validateIdempotencyKey(key: unknown): string | undefined {
+  if (key === undefined) return undefined;
+  if (typeof key !== "string" || !IDEMPOTENCY_KEY_RE.test(key)) {
+    throw new DomainError(
+      "CLAVE_IDEMPOTENCIA_INVALIDA",
+      "La clave de idempotencia debe tener entre 16 y 64 caracteres alfanuméricos o guiones.",
+    );
+  }
+  return key;
+}
+
+/** Huella determinista del carrito (productId+qty, ya fundido y ordenado) y del método de pago. */
+function requestFingerprint(lines: { productId: string; qty: number }[], method: string): string {
+  const canon = [...lines]
+    .sort((a, b) => (a.productId < b.productId ? -1 : a.productId > b.productId ? 1 : 0))
+    .map((l) => [l.productId, l.qty]);
+  return createHash("sha256").update(JSON.stringify([canon, method])).digest("hex");
+}
+
+/**
+ * Si ya hay una venta con esa clave, devuelve su resultado original (reconstruido de lo guardado)
+ * o lanza CLAVE_IDEMPOTENCIA_EN_USO si la solicitud difiere (cajero, cliente, carrito o método).
+ * No escribe nada. Devuelve null si la clave aún no existe.
+ */
+async function loadReplay(
+  tx: Tx,
+  key: string,
+  input: CreateSaleInput,
+  lines: { productId: string; qty: number }[],
+): Promise<Extract<CreateSaleResult, { ok: true }> | null> {
+  const [sale] = await tx.select().from(sales).where(eq(sales.idempotencyKey, key));
+  if (!sale) return null;
+
+  const inUse = () =>
+    new DomainError(
+      "CLAVE_IDEMPOTENCIA_EN_USO",
+      "La clave de idempotencia ya se usó con otro cajero, cliente, carrito o método de pago.",
+    );
+
+  const items = await tx.select().from(saleItems).where(eq(saleItems.saleId, sale.id));
+  const [approved] = await tx
+    .select()
+    .from(paymentAttempts)
+    .where(and(eq(paymentAttempts.saleId, sale.id), eq(paymentAttempts.status, "aprobado")));
+  const [invoice] = await tx.select().from(invoices).where(eq(invoices.saleId, sale.id));
+  if (!approved || !invoice) {
+    throw new DomainError("VENTA_INCONSISTENTE", "La venta asociada a la clave está incompleta.");
+  }
+
+  // Cliente: si no se indicó, la venta original debió ser a "Consumidor final".
+  let expectedCustomerId = input.customerId;
+  if (expectedCustomerId === undefined) {
+    const [cf] = await tx
+      .select({ id: customers.id })
+      .from(customers)
+      .where(and(eq(customers.docType, "ruc"), eq(customers.docNumber, "9999999999999")));
+    expectedCustomerId = cf?.id;
+  }
+  if (
+    sale.cashierId !== input.cashierId ||
+    sale.customerId !== expectedCustomerId ||
+    approved.method !== input.payment.method ||
+    requestFingerprint(items, approved.method) !== requestFingerprint(lines, input.payment.method)
+  ) {
+    throw inUse();
+  }
+
+  const cats = await tx
+    .select({ id: products.id, categoryId: products.categoryId })
+    .from(products)
+    .where(inArray(products.id, items.map((i) => i.productId)));
+  const categoryOf = new Map(cats.map((c) => [c.id, c.categoryId]));
+  const totals: Totals = {
+    lines: items.map((i) => ({
+      productId: i.productId,
+      categoryId: categoryOf.get(i.productId) ?? "",
+      name: i.name,
+      unitPriceCents: i.unitPriceCents,
+      qty: i.qty,
+      lineSubtotalCents: i.unitPriceCents * i.qty,
+      discountCents: i.discountCents,
+      lineTotalCents: i.lineTotalCents,
+      promotionId: i.promotionId,
+    })),
+    subtotalCents: sale.subtotalCents,
+    discountCents: sale.discountCents,
+    baseCents: sale.subtotalCents - sale.discountCents,
+    taxCents: sale.taxCents,
+    totalCents: sale.totalCents,
+  };
+  return {
+    ok: true,
+    sale,
+    items,
+    invoice,
+    totals,
+    changeCents: approved.changeCents ?? 0,
+    replayed: true,
+  };
+}
+
+function isIdempotencyConflict(e: unknown): boolean {
+  const err = e as { message?: string; cause?: unknown } | null;
+  if (!err) return false;
+  return (
+    /UNIQUE constraint failed:.*idempotency_key|sales_idempotency_key_uq/i.test(err.message ?? "") ||
+    isIdempotencyConflict(err.cause)
+  );
+}
+
 // ───────────── createSale ─────────────
 
 type Outcome =
@@ -199,301 +318,325 @@ export async function createSale(deps: Deps, input: CreateSaleInput): Promise<Cr
   }
   const lines = validateLines(input.lines);
   validatePaymentShape(input.payment);
+  const idemKey = validateIdempotencyKey(input.idempotencyKey);
 
-  const outcome = await writeTx(db, async (tx): Promise<Outcome> => {
-    const nowMs = now();
+  // Comprobación + insert van en la MISMA transacción de escritura (serializada). El índice UNIQUE
+  // es la red de seguridad: si aun así dos escrituras chocan, se relee y se devuelve la existente.
+  let outcome: Outcome;
+  try {
+    outcome = await writeTx(db, (tx) => runSale(tx, input, lines, idemKey, now));
+  } catch (e) {
+    if (!idemKey || !isIdempotencyConflict(e)) throw e;
+    const replay = await writeTx(db, (tx) => loadReplay(tx, idemKey, input, lines));
+    if (!replay) throw e;
+    return replay;
+  }
 
-    const [cashier] = await tx.select().from(users).where(eq(users.id, input.cashierId));
-    if (!cashier || !cashier.active) {
-      throw new DomainError("CAJERO_INVALIDO", "Cajero inexistente o inactivo.");
+  if (outcome.kind === "cash_insufficient") throw outcome.error;
+  return outcome.result;
+}
+
+async function runSale(
+  tx: Tx,
+  input: CreateSaleInput,
+  lines: { productId: string; qty: number }[],
+  idemKey: string | undefined,
+  now: () => number,
+): Promise<Outcome> {
+  if (idemKey) {
+    const replay = await loadReplay(tx, idemKey, input, lines);
+    if (replay) return { kind: "done", result: replay };
+  }
+  const nowMs = now();
+
+  const [cashier] = await tx.select().from(users).where(eq(users.id, input.cashierId));
+  if (!cashier || !cashier.active) {
+    throw new DomainError("CAJERO_INVALIDO", "Cajero inexistente o inactivo.");
+  }
+
+  let customerId = input.customerId;
+  if (customerId === undefined) {
+    const [cf] = await tx
+      .select()
+      .from(customers)
+      .where(and(eq(customers.docType, "ruc"), eq(customers.docNumber, "9999999999999")));
+    if (!cf) throw new DomainError("CLIENTE_INVALIDO", 'No existe el cliente "Consumidor final".');
+    customerId = cf.id;
+  } else {
+    const [c] = await tx.select().from(customers).where(eq(customers.id, customerId));
+    if (!c) throw new DomainError("CLIENTE_INVALIDO", "El cliente indicado no existe.");
+  }
+
+  // Productos: precio, nombre y categoría SIEMPRE de la BD; solo activos.
+  const productIds = lines.map((l) => l.productId);
+  const productRows = await tx.select().from(products).where(inArray(products.id, productIds));
+  const productById = new Map(productRows.map((p) => [p.id, p]));
+  for (const l of lines) {
+    const p = productById.get(l.productId);
+    if (!p) throw new DomainError("PRODUCTO_NO_DISPONIBLE", "Un producto del carrito no existe.");
+    if (!p.active) {
+      throw new DomainError("PRODUCTO_NO_DISPONIBLE", `El producto "${p.name}" no está disponible.`);
     }
+  }
 
-    let customerId = input.customerId;
-    if (customerId === undefined) {
-      const [cf] = await tx
-        .select()
-        .from(customers)
-        .where(and(eq(customers.docType, "ruc"), eq(customers.docNumber, "9999999999999")));
-      if (!cf) throw new DomainError("CLIENTE_INVALIDO", 'No existe el cliente "Consumidor final".');
-      customerId = cf.id;
-    } else {
-      const [c] = await tx.select().from(customers).where(eq(customers.id, customerId));
-      if (!c) throw new DomainError("CLIENTE_INVALIDO", "El cliente indicado no existe.");
-    }
+  const promoRows = await tx.select().from(promotions).where(eq(promotions.active, true));
+  const promos: Promotion[] = promoRows.map((p) => ({
+    id: p.id,
+    name: p.name,
+    kind: p.kind,
+    value: p.value,
+    scope: p.scope,
+    productId: p.productId ?? undefined,
+    categoryId: p.categoryId ?? undefined,
+    startsAt: p.startsAt,
+    endsAt: p.endsAt,
+    active: p.active,
+  }));
 
-    // Productos: precio, nombre y categoría SIEMPRE de la BD; solo activos.
-    const productIds = lines.map((l) => l.productId);
-    const productRows = await tx.select().from(products).where(inArray(products.id, productIds));
-    const productById = new Map(productRows.map((p) => [p.id, p]));
-    for (const l of lines) {
-      const p = productById.get(l.productId);
-      if (!p) throw new DomainError("PRODUCTO_NO_DISPONIBLE", "Un producto del carrito no existe.");
-      if (!p.active) {
-        throw new DomainError("PRODUCTO_NO_DISPONIBLE", `El producto "${p.name}" no está disponible.`);
-      }
-    }
+  const cfg = await loadSettings(tx);
+  const ivaBps = requiredIntSetting(cfg, "iva_bps", 0);
 
-    const promoRows = await tx.select().from(promotions).where(eq(promotions.active, true));
-    const promos: Promotion[] = promoRows.map((p) => ({
-      id: p.id,
-      name: p.name,
-      kind: p.kind,
-      value: p.value,
-      scope: p.scope,
-      productId: p.productId ?? undefined,
-      categoryId: p.categoryId ?? undefined,
-      startsAt: p.startsAt,
-      endsAt: p.endsAt,
-      active: p.active,
-    }));
-
-    const cfg = await loadSettings(tx);
-    const ivaBps = requiredIntSetting(cfg, "iva_bps", 0);
-
-    const totals = computeTotals(
-      lines.map((l) => {
-        const p = productById.get(l.productId)!;
-        return {
-          productId: p.id,
-          categoryId: p.categoryId,
-          name: p.name,
-          unitPriceCents: p.priceCents,
-          qty: l.qty,
-        };
-      }),
-      promos,
-      ivaBps,
-      nowMs,
-    );
-
-    // ── Decisión del pago ──
-    const pay = input.payment;
-    let status: "aprobado" | "rechazado" | "pendiente";
-    let reason: string | null = null;
-    let reference: string | null = null;
-    let cashReceived: number | null = null;
-    let changeCents = 0;
-
-    if (pay.method === "efectivo") {
-      cashReceived = pay.receivedCents;
-      try {
-        const r = payCash(totals.totalCents, pay.receivedCents);
-        status = r.status;
-        changeCents = r.changeCents;
-      } catch (e) {
-        if (e instanceof DomainError && e.code === "EFECTIVO_INSUFICIENTE") {
-          await tx.insert(paymentAttempts).values({
-            cashierId: input.cashierId,
-            method: "efectivo",
-            status: "rechazado",
-            amountCents: totals.totalCents,
-            cashReceivedCents: pay.receivedCents,
-            reason: e.message,
-            createdAt: nowMs,
-          });
-          // Se confirma el intento rechazado y se lanza el error DESPUÉS del commit.
-          return { kind: "cash_insufficient", error: e };
-        }
-        throw e;
-      }
-    } else if (pay.method === "tarjeta") {
-      const rejectList = cfg.has("card_reject_last4")
-        ? cfg
-            .get("card_reject_last4")!
-            .split(",")
-            .map((s) => s.trim())
-            .filter(Boolean)
-        : DEFAULT_REJECT_LAST4;
-      const r = payCard(totals.totalCents, pay.last4, rejectList);
-      status = r.status;
-      reason = r.reason ?? null;
-      reference = pay.last4;
-    } else {
-      const pending = payTransfer(totals.totalCents, pay.reference);
-      reference = pending.reference;
-      if (pay.confirmed) {
-        status = confirmTransfer(pending.reference).status;
-      } else {
-        status = pending.status;
-        reason = "Transferencia pendiente de confirmación";
-      }
-    }
-
-    if (!canCloseSale(status)) {
-      // Pago no aprobado: solo se guarda el intento; sin venta, stock ni factura.
-      const [attempt] = await tx
-        .insert(paymentAttempts)
-        .values({
-          cashierId: input.cashierId,
-          method: pay.method,
-          status,
-          amountCents: totals.totalCents,
-          reference,
-          reason,
-          createdAt: nowMs,
-        })
-        .returning({ id: paymentAttempts.id });
+  const totals = computeTotals(
+    lines.map((l) => {
+      const p = productById.get(l.productId)!;
       return {
-        kind: "done",
-        result: {
-          ok: false,
-          reason: reason ?? "Pago no aprobado",
-          attemptId: attempt.id,
-          status: status === "pendiente" ? "pendiente" : "rechazado",
-        },
+        productId: p.id,
+        categoryId: p.categoryId,
+        name: p.name,
+        unitPriceCents: p.priceCents,
+        qty: l.qty,
       };
-    }
+    }),
+    promos,
+    ivaBps,
+    nowMs,
+  );
 
-    // ── (a) Necesidades de insumos: receta × cantidad, agregadas por insumo ──
-    const recipes = await tx.select().from(recipeItems).where(inArray(recipeItems.productId, productIds));
-    const needs = new Map<string, { needed: number; products: Set<string> }>();
-    for (const l of lines) {
-      const productName = productById.get(l.productId)!.name;
-      for (const r of recipes) {
-        if (r.productId !== l.productId) continue;
-        const e = needs.get(r.supplyId) ?? { needed: 0, products: new Set<string>() };
-        e.needed += r.qty * l.qty;
-        e.products.add(productName);
-        needs.set(r.supplyId, e);
+  // ── Decisión del pago ──
+  const pay = input.payment;
+  let status: "aprobado" | "rechazado" | "pendiente";
+  let reason: string | null = null;
+  let reference: string | null = null;
+  let cashReceived: number | null = null;
+  let changeCents = 0;
+
+  if (pay.method === "efectivo") {
+    cashReceived = pay.receivedCents;
+    try {
+      const r = payCash(totals.totalCents, pay.receivedCents);
+      status = r.status;
+      changeCents = r.changeCents;
+    } catch (e) {
+      if (e instanceof DomainError && e.code === "EFECTIVO_INSUFICIENTE") {
+        await tx.insert(paymentAttempts).values({
+          cashierId: input.cashierId,
+          method: "efectivo",
+          status: "rechazado",
+          amountCents: totals.totalCents,
+          cashReceivedCents: pay.receivedCents,
+          reason: e.message,
+          createdAt: nowMs,
+        });
+        // Se confirma el intento rechazado y se lanza el error DESPUÉS del commit.
+        return { kind: "cash_insufficient", error: e };
       }
+      throw e;
     }
+  } else if (pay.method === "tarjeta") {
+    const rejectList = cfg.has("card_reject_last4")
+      ? cfg
+          .get("card_reject_last4")!
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : DEFAULT_REJECT_LAST4;
+    const r = payCard(totals.totalCents, pay.last4, rejectList);
+    status = r.status;
+    reason = r.reason ?? null;
+    reference = pay.last4;
+  } else {
+    const pending = payTransfer(totals.totalCents, pay.reference);
+    reference = pending.reference;
+    if (pay.confirmed) {
+      status = confirmTransfer(pending.reference).status;
+    } else {
+      status = pending.status;
+      reason = "Transferencia pendiente de confirmación";
+    }
+  }
 
-    // Pre-verificación: reporta TODOS los faltantes de una vez.
-    const supplyIds = [...needs.keys()];
-    const supplyRows = supplyIds.length
-      ? await tx.select().from(supplies).where(inArray(supplies.id, supplyIds))
-      : [];
-    const shortages: StockShortage[] = [];
-    for (const s of supplyRows) {
-      const n = needs.get(s.id)!;
-      if (s.stockQty < n.needed) {
-        shortages.push({
+  if (!canCloseSale(status)) {
+    // Pago no aprobado: solo se guarda el intento; sin venta, stock ni factura.
+    const [attempt] = await tx
+      .insert(paymentAttempts)
+      .values({
+        cashierId: input.cashierId,
+        method: pay.method,
+        status,
+        amountCents: totals.totalCents,
+        reference,
+        reason,
+        createdAt: nowMs,
+      })
+      .returning({ id: paymentAttempts.id });
+    return {
+      kind: "done",
+      result: {
+        ok: false,
+        reason: reason ?? "Pago no aprobado",
+        attemptId: attempt.id,
+        status: status === "pendiente" ? "pendiente" : "rechazado",
+      },
+    };
+  }
+
+  // ── (a) Necesidades de insumos: receta × cantidad, agregadas por insumo ──
+  const recipes = await tx.select().from(recipeItems).where(inArray(recipeItems.productId, productIds));
+  const needs = new Map<string, { needed: number; products: Set<string> }>();
+  for (const l of lines) {
+    const productName = productById.get(l.productId)!.name;
+    for (const r of recipes) {
+      if (r.productId !== l.productId) continue;
+      const e = needs.get(r.supplyId) ?? { needed: 0, products: new Set<string>() };
+      e.needed += r.qty * l.qty;
+      e.products.add(productName);
+      needs.set(r.supplyId, e);
+    }
+  }
+
+  // Pre-verificación: reporta TODOS los faltantes de una vez.
+  const supplyIds = [...needs.keys()];
+  const supplyRows = supplyIds.length
+    ? await tx.select().from(supplies).where(inArray(supplies.id, supplyIds))
+    : [];
+  const shortages: StockShortage[] = [];
+  for (const s of supplyRows) {
+    const n = needs.get(s.id)!;
+    if (s.stockQty < n.needed) {
+      shortages.push({
+        supplyId: s.id,
+        supplyName: s.name,
+        unit: s.unit,
+        needed: n.needed,
+        available: s.stockQty,
+        products: [...n.products],
+      });
+    }
+  }
+  if (shortages.length > 0) throw new StockInsuficienteError(shortages);
+
+  // ── (b) Descuento atómico y condicional; 0 filas => aborta TODO ──
+  for (const s of supplyRows) {
+    const n = needs.get(s.id)!;
+    const updated = await tx
+      .update(supplies)
+      .set({ stockQty: sql`${supplies.stockQty} - ${n.needed}` })
+      .where(and(eq(supplies.id, s.id), gte(supplies.stockQty, n.needed)))
+      .returning({ id: supplies.id });
+    if (updated.length === 0) {
+      throw new StockInsuficienteError([
+        {
           supplyId: s.id,
           supplyName: s.name,
           unit: s.unit,
           needed: n.needed,
           available: s.stockQty,
           products: [...n.products],
-        });
-      }
+        },
+      ]);
     }
-    if (shortages.length > 0) throw new StockInsuficienteError(shortages);
+  }
 
-    // ── (b) Descuento atómico y condicional; 0 filas => aborta TODO ──
-    for (const s of supplyRows) {
-      const n = needs.get(s.id)!;
-      const updated = await tx
-        .update(supplies)
-        .set({ stockQty: sql`${supplies.stockQty} - ${n.needed}` })
-        .where(and(eq(supplies.id, s.id), gte(supplies.stockQty, n.needed)))
-        .returning({ id: supplies.id });
-      if (updated.length === 0) {
-        throw new StockInsuficienteError([
-          {
-            supplyId: s.id,
-            supplyName: s.name,
-            unit: s.unit,
-            needed: n.needed,
-            available: s.stockQty,
-            products: [...n.products],
-          },
-        ]);
-      }
-    }
-
-    // ── (c) Venta, ítems, pago aprobado, movimientos ──
-    const [sale] = await tx
-      .insert(sales)
-      .values({
-        cashierId: input.cashierId,
-        customerId,
-        status: "completada",
-        subtotalCents: totals.subtotalCents,
-        discountCents: totals.discountCents,
-        taxCents: totals.taxCents,
-        totalCents: totals.totalCents,
-        ivaBps,
-        createdAt: nowMs,
-      })
-      .returning();
-
-    const items = await tx
-      .insert(saleItems)
-      .values(
-        totals.lines.map((l) => ({
-          saleId: sale.id,
-          productId: l.productId,
-          name: l.name,
-          unitPriceCents: l.unitPriceCents,
-          qty: l.qty,
-          discountCents: l.discountCents,
-          lineTotalCents: l.lineTotalCents,
-          promotionId: l.promotionId,
-          createdAt: nowMs,
-        })),
-      )
-      .returning();
-
-    await tx.insert(paymentAttempts).values({
-      saleId: sale.id,
+  // ── (c) Venta, ítems, pago aprobado, movimientos ──
+  const [sale] = await tx
+    .insert(sales)
+    .values({
       cashierId: input.cashierId,
-      method: pay.method,
-      status: "aprobado",
-      amountCents: totals.totalCents,
-      cashReceivedCents: cashReceived,
-      changeCents: pay.method === "efectivo" ? changeCents : null,
-      reference,
+      customerId,
+      status: "completada",
+      subtotalCents: totals.subtotalCents,
+      discountCents: totals.discountCents,
+      taxCents: totals.taxCents,
+      totalCents: totals.totalCents,
+      ivaBps,
+      idempotencyKey: idemKey ?? null,
       createdAt: nowMs,
-    });
+    })
+    .returning();
 
-    if (supplyRows.length > 0) {
-      await tx.insert(stockMovements).values(
-        supplyRows.map((s) => ({
-          supplyId: s.id,
-          type: "venta" as const,
-          qty: -needs.get(s.id)!.needed,
-          refType: "sale",
-          refId: sale.id,
-          userId: input.cashierId,
-          note: "Venta",
-          createdAt: nowMs,
-        })),
-      );
-    }
-
-    // ── (d) Secuencial atómico (misma transacción) y factura ──
-    // Si algo falla antes del commit el contador se revierte con todo lo demás:
-    // NO hay huecos en la numeración por ventas fallidas.
-    const seqRes = await tx.run(
-      sql`INSERT INTO counters (name, value) VALUES ('invoice', 1)
-          ON CONFLICT(name) DO UPDATE SET value = value + 1 RETURNING value`,
-    );
-    const seq = Number(seqRes.rows[0]?.value);
-    if (!Number.isSafeInteger(seq)) {
-      throw new DomainError("CONTADOR_INVALIDO", "No se pudo obtener el secuencial de factura.");
-    }
-    const label = formatInvoiceNumber(
-      requiredIntSetting(cfg, "invoice_establishment", 1),
-      requiredIntSetting(cfg, "invoice_point", 1),
-      seq,
-    );
-    const [invoice] = await tx
-      .insert(invoices)
-      .values({
+  const items = await tx
+    .insert(saleItems)
+    .values(
+      totals.lines.map((l) => ({
         saleId: sale.id,
-        number: seq,
-        numberLabel: label,
-        customerId,
-        status: "emitida",
+        productId: l.productId,
+        name: l.name,
+        unitPriceCents: l.unitPriceCents,
+        qty: l.qty,
+        discountCents: l.discountCents,
+        lineTotalCents: l.lineTotalCents,
+        promotionId: l.promotionId,
         createdAt: nowMs,
-      })
-      .returning();
+      })),
+    )
+    .returning();
 
-    return { kind: "done", result: { ok: true, sale, items, invoice, totals, changeCents } };
+  await tx.insert(paymentAttempts).values({
+    saleId: sale.id,
+    cashierId: input.cashierId,
+    method: pay.method,
+    status: "aprobado",
+    amountCents: totals.totalCents,
+    cashReceivedCents: cashReceived,
+    changeCents: pay.method === "efectivo" ? changeCents : null,
+    reference,
+    createdAt: nowMs,
   });
 
-  if (outcome.kind === "cash_insufficient") throw outcome.error;
-  return outcome.result;
+  if (supplyRows.length > 0) {
+    await tx.insert(stockMovements).values(
+      supplyRows.map((s) => ({
+        supplyId: s.id,
+        type: "venta" as const,
+        qty: -needs.get(s.id)!.needed,
+        refType: "sale",
+        refId: sale.id,
+        userId: input.cashierId,
+        note: "Venta",
+        createdAt: nowMs,
+      })),
+    );
+  }
+
+  // ── (d) Secuencial atómico (misma transacción) y factura ──
+  // Si algo falla antes del commit el contador se revierte con todo lo demás:
+  // NO hay huecos en la numeración por ventas fallidas.
+  const seqRes = await tx.run(
+    sql`INSERT INTO counters (name, value) VALUES ('invoice', 1)
+        ON CONFLICT(name) DO UPDATE SET value = value + 1 RETURNING value`,
+  );
+  const seq = Number(seqRes.rows[0]?.value);
+  if (!Number.isSafeInteger(seq)) {
+    throw new DomainError("CONTADOR_INVALIDO", "No se pudo obtener el secuencial de factura.");
+  }
+  const label = formatInvoiceNumber(
+    requiredIntSetting(cfg, "invoice_establishment", 1),
+    requiredIntSetting(cfg, "invoice_point", 1),
+    seq,
+  );
+  const [invoice] = await tx
+    .insert(invoices)
+    .values({
+      saleId: sale.id,
+      number: seq,
+      numberLabel: label,
+      customerId,
+      status: "emitida",
+      createdAt: nowMs,
+    })
+    .returning();
+
+  return { kind: "done", result: { ok: true, sale, items, invoice, totals, changeCents } };
 }
 
 // ───────────── voidInvoice ─────────────

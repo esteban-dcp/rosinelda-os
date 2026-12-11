@@ -6,6 +6,7 @@ import {
   primaryKey,
   sqliteTable,
   text,
+  uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
 /**
@@ -197,6 +198,9 @@ export const sales = sqliteTable(
     totalCents: integer("total_cents").notNull(),
     // Snapshot de la tasa de IVA vigente al vender (puntos básicos: 1500 = 15 %).
     ivaBps: integer("iva_bps").notNull(),
+    // Clave de idempotencia del cobro (UUID del POS). NULL = venta sin clave; en SQLite los
+    // NULL no chocan en un índice UNIQUE, así que solo las claves reales se vuelven únicas.
+    idempotencyKey: text("idempotency_key"),
     createdAt: createdAt(),
   },
   (t) => [
@@ -205,6 +209,7 @@ export const sales = sqliteTable(
       sql`${t.subtotalCents} >= 0 AND ${t.discountCents} >= 0 AND ${t.taxCents} >= 0 AND ${t.totalCents} >= 0`,
     ),
     index("sales_created_at_idx").on(t.createdAt),
+    uniqueIndex("sales_idempotency_key_uq").on(t.idempotencyKey),
   ],
 );
 

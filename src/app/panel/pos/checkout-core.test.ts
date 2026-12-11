@@ -76,6 +76,35 @@ describe("runCheckout", () => {
     expect(r.ok).toBe(true);
     expect((await db.select().from(sales))[0].customerId).toBe(IDS.cliente);
   });
+
+  it("idempotencia: reintentar con la misma clave devuelve la misma factura y no duplica", async () => {
+    const body = { lines, payment: { method: "efectivo", receivedCents: 1000 }, idempotencyKey: "pos-key-0000000001" };
+    const a = await runCheckout(deps(), IDS.cashier, body);
+    const b = await runCheckout(deps(), IDS.cashier, body);
+    if (!a.ok || !b.ok) throw new Error("debían aprobarse");
+    expect(a.replayed).toBe(false);
+    expect(b.replayed).toBe(true);
+    expect(b.saleId).toBe(a.saleId);
+    expect(b.invoiceLabel).toBe(a.invoiceLabel);
+    expect(b.totalCents).toBe(a.totalCents);
+    expect(b.changeCents).toBe(a.changeCents);
+    expect(await count("sales")).toBe(1);
+    expect(await count("stock_movements")).toBe(2);
+  });
+
+  it("idempotencia: misma clave con otro carrito es error de validación; clave mal formada se rechaza", async () => {
+    const key = "pos-key-0000000002";
+    await runCheckout(deps(), IDS.cashier, { lines, payment: { method: "efectivo", receivedCents: 1000 }, idempotencyKey: key });
+    const other = await runCheckout(deps(), IDS.cashier, {
+      lines: [{ productId: IDS.cono, qty: 1 }],
+      payment: { method: "efectivo", receivedCents: 1000 },
+      idempotencyKey: key,
+    });
+    expect(other).toMatchObject({ ok: false, kind: "validacion", code: "CLAVE_IDEMPOTENCIA_EN_USO" });
+    const bad = await runCheckout(deps(), IDS.cashier, { lines, payment: { method: "efectivo", receivedCents: 1000 }, idempotencyKey: "x" });
+    expect(bad).toMatchObject({ ok: false, kind: "validacion", code: "DATOS_INVALIDOS" });
+    expect(await count("sales")).toBe(1);
+  });
 });
 
 describe("clientes", () => {

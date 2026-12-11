@@ -12,6 +12,7 @@ import {
   addToCart,
   cartCount,
   changeQty,
+  checkoutSignature,
   filterProducts,
   previewTotals,
   promotionNames,
@@ -41,6 +42,9 @@ export function PosView({ catalog }: { catalog: PosCatalog }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const searchRef = useRef<HTMLInputElement>(null);
+  // Clave de idempotencia del cobro: una por "intento de cobro del carrito actual".
+  const payKeyRef = useRef<{ sig: string; key: string } | null>(null);
+  const [payKey, setPayKey] = useState("");
 
   const allProducts = useMemo(() => catalog.categories.flatMap((c) => c.products), [catalog]);
 
@@ -102,6 +106,16 @@ export function PosView({ catalog }: { catalog: PosCatalog }) {
     setCart([]);
     setCustomer(null);
     setNotice(null);
+    payKeyRef.current = null;
+  }
+
+  /** Reutiliza la clave mientras el carrito/cliente no cambien (reintentos); si cambian, genera otra. */
+  function openPayment() {
+    const sig = checkoutSignature(cart, customer?.id ?? null);
+    if (payKeyRef.current?.sig !== sig) payKeyRef.current = { sig, key: crypto.randomUUID() };
+    setPayKey(payKeyRef.current.key);
+    setSheetOpen(false);
+    setPayOpen(true);
   }
 
   const cartPanel = (
@@ -115,10 +129,7 @@ export function PosView({ catalog }: { catalog: PosCatalog }) {
       onDelta={(id, d) => setCart((c) => changeQty(c, id, d))}
       onRemove={(id) => setCart((c) => removeItem(c, id))}
       onClear={() => setClearOpen(true)}
-      onPay={() => {
-        setSheetOpen(false);
-        setPayOpen(true);
-      }}
+      onPay={openPayment}
     />
   );
 
@@ -234,6 +245,7 @@ export function PosView({ catalog }: { catalog: PosCatalog }) {
         cart={cart}
         totals={totals}
         customer={customer}
+        idempotencyKey={payKey}
         rejectLast4={catalog.rejectLast4}
         onSold={() => {
           startNewOrder();
@@ -255,6 +267,7 @@ export function PosView({ catalog }: { catalog: PosCatalog }) {
             className="sm:flex-1"
             onClick={() => {
               setCart([]);
+              payKeyRef.current = null;
               setClearOpen(false);
               setSheetOpen(false);
             }}

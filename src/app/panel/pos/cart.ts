@@ -53,6 +53,15 @@ export function changeQty(cart: Cart, productId: string, delta: number): Cart {
   return item ? setQty(cart, productId, item.qty + delta) : cart;
 }
 
+/**
+ * Firma del contenido a cobrar (líneas y cliente). Mientras no cambie, el POS reutiliza la misma
+ * clave de idempotencia; si cambia, se genera otra (es otro cobro).
+ */
+export function checkoutSignature(cart: Cart, customerId: string | null): string {
+  const lines = [...cart].map((i) => `${i.productId}:${i.qty}`).sort();
+  return `${customerId ?? "-"}|${lines.join(",")}`;
+}
+
 export function removeItem(cart: Cart, productId: string): Cart {
   return cart.filter((i) => i.productId !== productId);
 }

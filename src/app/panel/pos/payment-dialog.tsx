@@ -32,6 +32,8 @@ type Props = {
   cart: Cart;
   totals: Totals | null;
   customer: CustomerView | null;
+  /** Misma clave en todos los reintentos del mismo carrito: el servidor no duplica la venta. */
+  idempotencyKey: string;
   rejectLast4: string[];
   onSold: () => void;
   onStale: () => void;
@@ -50,6 +52,7 @@ function Body({
   cart,
   totals,
   customer,
+  idempotencyKey,
   rejectLast4,
   onSold,
   onStale,
@@ -91,7 +94,12 @@ function Body({
           : method === "tarjeta"
             ? ({ method, last4 } as const)
             : ({ method, reference: reference.trim(), confirmed } as const);
-      const result = await checkout({ lines: toCheckoutLines(cart), customerId: customer?.id, payment });
+      const result = await checkout({
+        lines: toCheckoutLines(cart),
+        customerId: customer?.id,
+        payment,
+        idempotencyKey,
+      });
       if (result.ok) onSold();
       else if (result.kind === "sin_stock") onStale();
       setPhase({ name: "done", result });
@@ -119,7 +127,7 @@ function Body({
       <div ref={focusRef} tabIndex={-1} className="flex flex-col gap-3 outline-none">
         <ErrorState
           title="No se pudo conectar"
-          description="No sabemos si el cobro se registró. Revise en Facturas que no exista antes de reintentar."
+          description="No sabemos si el cobro se registró. Puede reintentar con seguridad: la venta no se duplica y, si ya se había cobrado, se mostrará la misma factura."
           onRetry={() => void submit()}
         />
         <Button variant="secondary" onClick={() => setPhase({ name: "form" })}>
@@ -274,6 +282,9 @@ function Result({ result, onRetry, onClose }: { result: CheckoutResult; onRetry:
         <div role="status" className="flex flex-col gap-1 rounded-md bg-success-bg p-4 text-success">
           <p className="font-display text-2xl font-bold">Venta registrada</p>
           <p className="text-lg font-semibold">Factura {result.invoiceLabel}</p>
+          {result.replayed && (
+            <p className="text-sm font-normal">Venta ya registrada, factura {result.invoiceLabel}</p>
+          )}
         </div>
         <dl className="flex flex-col gap-1">
           <div className="flex justify-between">

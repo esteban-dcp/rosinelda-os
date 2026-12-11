@@ -22,6 +22,8 @@ export type CheckoutResult =
       taxCents: number;
       totalCents: number;
       changeCents: number;
+      /** true si el servidor ya tenía esta venta (reintento con la misma clave): no se duplicó. */
+      replayed: boolean;
     }
   | { ok: false; kind: "rechazado" | "pendiente"; reason: string; attemptId: string }
   | { ok: false; kind: "sin_stock"; message: string; shortages: CheckoutShortage[] }

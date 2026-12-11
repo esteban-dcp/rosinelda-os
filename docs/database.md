@@ -116,6 +116,7 @@ erDiagram
     int tax_cents
     int total_cents
     int iva_bps
+    text idempotency_key UK "nullable"
     int created_at
   }
   sale_items {
@@ -180,3 +181,5 @@ erDiagram
 **Intentos de pago (`payment_attempts`).** Cada intento de cobro, aprobado o rechazado, queda registrado con método, monto, referencia (últimos 4 de la tarjeta o número de transferencia) y motivo. `sale_id` es nulo mientras no exista venta, es decir, en los intentos rechazados: un rechazo nunca cierra ni crea la venta, y el cajero puede reintentar con otro método dejando la traza de todos los intentos.
 
 **Numeración de facturas con `counters`.** El número de factura sale de la fila `counters('invoice')`, incrementada de forma atómica dentro de la misma transacción que crea la factura. `invoices.number`, `invoices.number_label` (formato `001-001-000000123`, con establecimiento y punto tomados de `settings`) y `invoices.sale_id` son `UNIQUE`, así que la base garantiza una factura por venta y números sin repetirse; una factura anulada conserva su número y cambia solo de estado.
+
+**Idempotencia del cobro (`sales.idempotency_key`).** El POS genera un UUID por intento de cobro y `createSale` lo guarda en `sales.idempotency_key`, con índice `UNIQUE` (los `NULL` de ventas sin clave no chocan). Un reintento con la misma clave (p. ej. tras perder la respuesta por la red) devuelve la venta y la factura originales sin escribir, descontar stock ni avanzar el secuencial; la misma clave con otro cajero, cliente, carrito o método es un error. Un pago rechazado o un faltante de stock no crean venta, así que no consumen la clave.

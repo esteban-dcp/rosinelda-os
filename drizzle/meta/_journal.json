@@ -8,6 +8,13 @@
       "when": 1796995871093,
       "tag": "0000_fluffy_junta",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796997506509,
+      "tag": "0001_famous_lockjaw",
+      "breakpoints": true
     }
   ]
 }

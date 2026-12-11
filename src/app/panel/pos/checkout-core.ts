@@ -29,6 +29,11 @@ export const checkoutSchema = z.object({
     .max(MAX_LINES),
   customerId: z.string().min(1).max(100).optional(),
   payment: paymentSchema,
+  /** UUID por intento de cobro del carrito actual: hace seguro reintentar tras un corte de red. */
+  idempotencyKey: z
+    .string()
+    .regex(/^[A-Za-z0-9-]{16,64}$/, "Clave de cobro inválida. Reabra el cobro e intente de nuevo.")
+    .optional(),
 });
 
 export type CheckoutInput = z.infer<typeof checkoutSchema>;
@@ -57,6 +62,7 @@ export async function runCheckout(deps: Deps, cashierId: string, raw: unknown): 
       taxCents: r.totals.taxCents,
       totalCents: r.totals.totalCents,
       changeCents: r.changeCents,
+      replayed: r.replayed === true,
     };
   } catch (e) {
     if (e instanceof StockInsuficienteError) {
