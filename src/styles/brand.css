@@ -1,0 +1,141 @@
+/*
+ * ÚNICO lugar de tokens de diseño de Rosinelda OS.
+ * Claro/oscuro con light-dark(): cada token se define UNA sola vez.
+ *   - por defecto sigue prefers-color-scheme
+ *   - [data-theme="light"|"dark"] en <html> lo fuerza
+ * Tipografía: Fraunces (títulos) y Source Sans 3 (texto) sustituyen a Harrington y Myriad Pro (propietarias).
+ */
+
+:root {
+  color-scheme: light dark;
+
+  /* VIBE-PACK: paleta. Cambiar SOLO estos 3 HEX (y revisar contrast.test.ts). */
+  --brand-1: #e81f76; /* primario  (magenta) */
+  --brand-2: #6bc4e8; /* secundario (celeste) */
+  --brand-3: #f5ce3e; /* acento    (amarillo) */
+
+  /* Superficies y texto (ambiente cálido de heladería artesanal) */
+  --surface: light-dark(#fffbf6, #1b1217);
+  --surface-2: light-dark(#fff1e0, #2a1d25);
+  --ink: light-dark(#2b1b24, #fbeff3);
+  --ink-muted: light-dark(#6a5360, #c4aeb8);
+  --line: light-dark(#ebdccb, #43303b);
+  --line-strong: light-dark(#8f7a82, #9a8590); /* bordes de controles: >= 3:1 */
+
+  /* Derivados de marca con contraste AA (los HEX de marca puros no dan 4.5:1 con blanco) */
+  --primary: var(--brand-1);
+  --primary-strong: #c20f5c; /* fondo de botón primario */
+  --on-primary: #ffffff;
+  --primary-text: light-dark(#b80e57, #ff7aae); /* texto/enlaces de marca sobre superficie */
+  --secondary: var(--brand-2);
+  --on-secondary: #1b1217;
+  --accent: var(--brand-3);
+  --on-accent: #1b1217;
+  --focus-ring: light-dark(#1f5fbf, #8cc4ff);
+
+  /* Estados */
+  --success-fg: light-dark(#17653a, #7be0a0);
+  --success-bg: light-dark(#e3f6e9, #12301f);
+  --warning-fg: light-dark(#7a4b00, #ffd36b);
+  --warning-bg: light-dark(#fff0c7, #3a2c08);
+  --error-fg: light-dark(#a3121f, #ff9aa2);
+  --error-bg: light-dark(#fde6e8, #3c141a);
+  --danger-solid: #b3121f; /* botón destructivo con texto blanco */
+
+  /* Radios */
+  --r-sm: 0.5rem;
+  --r-md: 0.875rem;
+  --r-lg: 1.25rem;
+  --r-pill: 999px;
+
+  /* Sombras (tintadas con el magenta de marca) */
+  --sh-1: 0 1px 2px color-mix(in srgb, var(--brand-1) 14%, transparent);
+  --sh-2: 0 6px 16px color-mix(in srgb, var(--brand-1) 16%, transparent);
+  --sh-3: 0 18px 40px color-mix(in srgb, var(--brand-1) 22%, transparent);
+
+  /* Espaciado semántico */
+  --space-page: 1rem;
+  --space-section: 3rem;
+  --tap-min: 2.75rem; /* 44 px: objetivo táctil mínimo */
+
+  /* VIBE-PACK: micro-animación (duración/curva; el componente está en components/brand/motion.tsx) */
+  --motion-duration: 520ms;
+  --motion-ease: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --motion-distance: 14px;
+}
+
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+/* VIBE-PACK: keyframes/estados de la micro-animación */
+.vp-reveal[data-state="hidden"] {
+  opacity: 0;
+  transform: translateY(var(--motion-distance)) scale(0.97);
+}
+.vp-reveal[data-state="shown"] {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity var(--motion-duration) ease-out,
+    transform var(--motion-duration) var(--motion-ease);
+}
+@media (prefers-reduced-motion: reduce) {
+  .vp-reveal[data-state] {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}
+
+.vp-skeleton {
+  background: linear-gradient(90deg, var(--surface-2), var(--line), var(--surface-2));
+  background-size: 200% 100%;
+  animation: vp-shimmer 1.4s linear infinite;
+}
+@keyframes vp-shimmer { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .vp-skeleton { animation: none; }
+}
+
+/* Mapeo a Tailwind 4 */
+@theme inline {
+  --color-brand-1: var(--brand-1);
+  --color-brand-2: var(--brand-2);
+  --color-brand-3: var(--brand-3);
+  --color-primary: var(--primary-strong);
+  --color-primary-brand: var(--primary);
+  --color-primary-text: var(--primary-text);
+  --color-on-primary: var(--on-primary);
+  --color-secondary: var(--secondary);
+  --color-on-secondary: var(--on-secondary);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-muted: var(--ink-muted);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-focus: var(--focus-ring);
+  --color-success: var(--success-fg);
+  --color-success-bg: var(--success-bg);
+  --color-warning: var(--warning-fg);
+  --color-warning-bg: var(--warning-bg);
+  --color-error: var(--error-fg);
+  --color-error-bg: var(--error-bg);
+  --color-danger: var(--danger-solid);
+
+  --radius-sm: var(--r-sm);
+  --radius-md: var(--r-md);
+  --radius-lg: var(--r-lg);
+  --radius-pill: var(--r-pill);
+  --shadow-1: var(--sh-1);
+  --shadow-2: var(--sh-2);
+  --shadow-3: var(--sh-3);
+  --spacing-page: var(--space-page);
+  --spacing-section: var(--space-section);
+  --spacing-tap: var(--tap-min);
+
+  --font-display: var(--font-fraunces), Georgia, serif;
+  --font-sans: var(--font-source-sans), system-ui, sans-serif;
+}
