@@ -18,3 +18,5 @@ Datos útiles para probar:
   ```bash
   pnpm db:seed --reset --backdate-days 15 && pnpm tsx scripts/ensure-settings.ts && pnpm tsx scripts/apply-photos.ts && pnpm db:seed-demo-sales
   ```
+
+Nota: contra una base remota (Turso), `--reset` aborta con código 1 salvo que se agregue `--allow-remote` (uso remoto explícito); el comando local no cambia.

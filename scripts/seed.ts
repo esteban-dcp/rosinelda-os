@@ -1,4 +1,5 @@
-// Uso: pnpm db:seed [--reset] [--backdate-days N] [--now-ms EPOCH]
+// Uso: pnpm db:seed [--reset [--allow-remote]] [--backdate-days N] [--now-ms EPOCH]
+//  --allow-remote     imprescindible para --reset si TURSO_DATABASE_URL no es file: (borra una BD remota).
 //  --backdate-days N  fecha el "Stock inicial" N días atrás (por defecto 0 = ahora) para que el historial de
 //                     inventario sea cronológico cuando luego se genera el historial demo de ventas (14 días).
 //  --now-ms EPOCH     reloj de referencia (solo pruebas; por defecto Date.now()).
@@ -7,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { eq } from "drizzle-orm";
 import { hashPassword } from "../src/lib/auth/password";
 import { client, db } from "../src/lib/db/client";
+import { checkResetAllowed } from "../src/lib/db/reset-guard";
 import {
   categories,
   counters,
@@ -202,22 +204,24 @@ const SETTINGS: Record<string, string> = {
 };
 
 async function reset() {
-  // Orden inverso de dependencias de FK.
-  await db.delete(paymentAttempts);
-  await db.delete(invoices);
-  await db.delete(stockMovements);
-  await db.delete(saleItems);
-  await db.delete(loyaltyRedemptions);
-  await db.delete(sales);
-  await db.delete(recipeItems);
-  await db.delete(promotions);
-  await db.delete(products);
-  await db.delete(categories);
-  await db.delete(supplies);
-  await db.delete(customers);
-  await db.delete(users);
-  await db.delete(settings);
-  await db.delete(counters);
+  // Una sola transacción: si algo falla, la BD no queda a medias. Orden inverso de dependencias de FK.
+  await db.transaction(async (tx) => {
+    await tx.delete(paymentAttempts);
+    await tx.delete(invoices);
+    await tx.delete(stockMovements);
+    await tx.delete(saleItems);
+    await tx.delete(loyaltyRedemptions);
+    await tx.delete(sales);
+    await tx.delete(recipeItems);
+    await tx.delete(promotions);
+    await tx.delete(products);
+    await tx.delete(categories);
+    await tx.delete(supplies);
+    await tx.delete(customers);
+    await tx.delete(users);
+    await tx.delete(settings);
+    await tx.delete(counters);
+  });
 }
 
 function arg(name: string): string | undefined {
@@ -239,6 +243,11 @@ async function main() {
   const stockAt = initialStockAt(nowMs, backdateDays);
 
   if (process.argv.includes("--reset")) {
+    const guard = checkResetAllowed(process.env.TURSO_DATABASE_URL, process.argv.includes("--allow-remote"));
+    if (!guard.ok) {
+      console.error(guard.message);
+      process.exit(1);
+    }
     await reset();
     console.log("Datos anteriores borrados.");
   } else {

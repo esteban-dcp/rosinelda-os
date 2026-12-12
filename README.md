@@ -323,6 +323,8 @@ Datos útiles: tarjeta rechazada con últimos 4 dígitos `0000` (configurable en
 pnpm db:seed --reset --backdate-days 15 && pnpm tsx scripts/ensure-settings.ts && pnpm tsx scripts/apply-photos.ts && pnpm db:seed-demo-sales
 ```
 
+**Uso remoto explícito:** `--reset` solo corre contra una base local (`file:`). Contra una base remota (Turso) aborta con código 1 salvo que se agregue `--allow-remote` (`pnpm db:seed --reset --allow-remote`); el borrado va en una sola transacción.
+
 ### Recorrido sugerido (5 minutos)
 
 1. **Cajero** → entrar en `/login` con el cajero → `/panel/pos`.
