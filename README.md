@@ -1,6 +1,6 @@
 # Rosinelda OS
 
-Sistema de gestión (punto de venta, facturas, inventario, promociones) y sitio público para **La Rosinelda**, heladería de Ibarra (Ecuador). Proyecto individual de **Esteban ([@esteban-dcp](https://github.com/esteban-dcp))**, creado para **VibeThon 2026** (IEEE Computer Society UTN SBC).
+Sistema de gestión (punto de venta, facturas, inventario, promociones) y sitio público para **La Rosinelda**, heladería de Ibarra (Ecuador). Proyecto individual de **Esteban Morocho ([@esteban-dcp](https://github.com/esteban-dcp))**, creado para **VibeThon 2026** (IEEE Computer Society UTN SBC).
 
 - Producción: <https://rosinelda.siramong.qzz.io>
 - Panel de gestión: `/login` → `/panel`
@@ -426,7 +426,7 @@ El Vibe Pack oficial (logo, guía visual y fuente) está aplicado en toda la app
 
 ## 10. Créditos y licencia
 
-- **Autoría:** Esteban ([@esteban-dcp](https://github.com/esteban-dcp)). Obra individual, hecha para el concurso.
+- **Autoría:** Esteban Morocho ([@esteban-dcp](https://github.com/esteban-dcp)). Obra individual, hecha para el concurso.
 - **VibeThon 2026**, organizado por IEEE Computer Society UTN SBC (el concurso no es titular del código).
 - Patrocinadores según las bases: **Rosinelda**, **MaxxNet** y **Skysitcom / GrupoSky**.
 - Los assets de marca de La Rosinelda se usan únicamente con fines del concurso.
