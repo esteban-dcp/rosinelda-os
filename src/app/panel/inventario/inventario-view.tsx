@@ -101,6 +101,11 @@ async function LowStockAlert() {
 }
 
 async function SuppliesTab({ canEdit, canExport, nowMs }: { canEdit: boolean; canExport: boolean; nowMs: number }) {
+  // La sugerencia es un extra: si falla, la lista de insumos se muestra igual. Se piden a la vez.
+  const suggestionsP = getReorderSuggestions({ db }, nowMs).catch((e) => {
+    console.error("sugerencia de reposición falló", e);
+    return [];
+  });
   let supplies;
   try {
     supplies = await listSupplies({ db });
@@ -108,11 +113,7 @@ async function SuppliesTab({ canEdit, canExport, nowMs }: { canEdit: boolean; ca
     console.error("listar insumos falló", e);
     return loadError("los insumos");
   }
-  // La sugerencia es un extra: si falla, la lista de insumos se muestra igual.
-  const suggestions = await getReorderSuggestions({ db }, nowMs).catch((e) => {
-    console.error("sugerencia de reposición falló", e);
-    return [];
-  });
+  const suggestions = await suggestionsP;
   return <SuppliesPanel supplies={supplies} canEdit={canEdit} canExport={canExport} nowMs={nowMs} suggestions={suggestions} />;
 }
 

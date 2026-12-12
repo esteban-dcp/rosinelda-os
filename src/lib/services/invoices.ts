@@ -66,7 +66,8 @@ export async function listInvoices(
   const limit = Math.min(Math.max(Math.trunc(params.limit) || 1, 1), MAX_LIST_LIMIT);
   const offset = Math.max(Math.trunc(params.offset) || 0, 0);
 
-  const rows = await deps.db
+  // Página y total son independientes: se piden a la vez (un solo viaje a Turso en vez de dos).
+  const rowsQ = deps.db
     .select({
       id: invoices.id,
       saleId: invoices.saleId,
@@ -86,12 +87,13 @@ export async function listInvoices(
     .orderBy(desc(invoices.number))
     .limit(limit)
     .offset(offset);
-
-  const [{ total }] = await deps.db
+  const totalQ = deps.db
     .select({ total: count() })
     .from(invoices)
     .innerJoin(customers, eq(customers.id, invoices.customerId))
     .where(where);
+
+  const [rows, [{ total }]] = await Promise.all([rowsQ, totalQ]);
   return { rows, total };
 }
 

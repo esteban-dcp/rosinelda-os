@@ -134,9 +134,10 @@ async function Dashboard({ preset, nowMs }: { preset: Preset; nowMs: number }) {
   let heatmap: Awaited<ReturnType<typeof getSalesHeatmap>> | null = null;
   let compare: Awaited<ReturnType<typeof getWeekdayComparison>> | null = null;
   try {
-    d = await getDashboard({ db, now: () => nowMs }, range);
-    // Aviso opcional y gráficos independientes del periodo: si fallan, el resumen sigue sin ellos.
-    [reorderCount, heatmap, compare] = await Promise.all([
+    // Todo a la vez (un solo viaje a Turso). Aviso y gráficos independientes del periodo son opcionales:
+    // si fallan, el resumen sigue sin ellos.
+    [d, reorderCount, heatmap, compare] = await Promise.all([
+      getDashboard({ db, now: () => nowMs }, range),
       getReorderSuggestions({ db }, nowMs).then((r) => r.length, () => 0),
       getSalesHeatmap({ db }, nowMs).catch(() => null),
       getWeekdayComparison({ db }, nowMs).catch(() => null),
