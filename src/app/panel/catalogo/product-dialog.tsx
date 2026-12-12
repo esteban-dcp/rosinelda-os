@@ -9,6 +9,7 @@ import { formatCents } from "@/components/ui/format";
 import { parseMoneyToCents } from "@/lib/domain/money";
 import type { CatalogProduct } from "@/lib/services/catalog";
 import { createProductAction, updateProductAction } from "./actions";
+import { NEW_PRODUCT_RECIPE_NOTE, NO_RECIPE_NOTICE, showNoRecipeNotice } from "./recipe-notice";
 import type { CategoryOption } from "./types";
 
 /** `null` = cerrado; `{}` sin id = producto nuevo. */
@@ -184,6 +185,18 @@ function ProductForm({
         <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} className="size-5 shrink-0 accent-[var(--primary-strong)]" />
         Activo (visible en el punto de venta y el sitio)
       </label>
+
+      {!existing ? (
+        <p className="rounded-md bg-surface-2 p-3 text-sm text-ink" role="note">
+          {NEW_PRODUCT_RECIPE_NOTE}
+        </p>
+      ) : (
+        showNoRecipeNotice(existing) && (
+          <p className="rounded-md border border-warning bg-warning-bg p-3 text-sm font-semibold text-warning" role="note">
+            ⚠ {NO_RECIPE_NOTICE}
+          </p>
+        )
+      )}
 
       {error && (
         <p role="alert" className="rounded-md bg-error-bg p-3 text-base font-semibold text-error">

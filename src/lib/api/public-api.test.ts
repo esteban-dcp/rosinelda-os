@@ -42,6 +42,35 @@ describe("GET /api/health", () => {
   });
 });
 
+describe("GET /api/health: caché en memoria", () => {
+  const counting = (fail = false) => {
+    const db = { calls: 0, run() { this.calls++; return fail ? Promise.reject(new Error("x")) : Promise.resolve(); } };
+    return db;
+  };
+
+  it("un ping ok se reutiliza 5 s con la misma respuesta y la hora actual", async () => {
+    const db = counting();
+    const a = await (await healthResponse(db as never, NOW)).json();
+    const res = await healthResponse(db as never, NOW + 4999);
+    const b = await res.json();
+    expect(db.calls).toBe(1);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(b).toMatchObject({ status: "ok", db: { ok: true, latencyMs: a.db.latencyMs }, time: new Date(NOW + 4999).toISOString() });
+    await healthResponse(db as never, NOW + 5000);
+    expect(db.calls).toBe(2);
+  });
+
+  it("un fallo se cachea como máximo 1 s", async () => {
+    const db = counting(true);
+    expect((await healthResponse(db as never, NOW)).status).toBe(503);
+    expect((await healthResponse(db as never, NOW + 999)).status).toBe(503);
+    expect(db.calls).toBe(1);
+    await healthResponse(db as never, NOW + 1000);
+    expect(db.calls).toBe(2);
+  });
+});
+
 describe("GET /api/public/menu", () => {
   it("devuelve solo productos activos, en centavos enteros y formateados, con caché pública corta", async () => {
     await t.db.insert(categories).values({ id: "c-vacia", name: "Vacía", kind: "otro", sort: 0 });

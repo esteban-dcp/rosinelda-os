@@ -18,31 +18,42 @@ export function jsonResponse(body: unknown, status: number, cacheControl: string
   return Response.json(body, { status, headers: { ...BASE_HEADERS, "Cache-Control": cacheControl } });
 }
 
-/** Ping a la BD (`SELECT 1`) con tope de tiempo. Sin datos sensibles en la respuesta. */
+export const HEALTH_CACHE_OK_MS = 5000;
+export const HEALTH_CACHE_FAIL_MS = 1000;
+type HealthEntry = { at: number; ok: boolean; latencyMs: number };
+// Por conexión: un bucle de peticiones no debe consumir lecturas de Turso (un SELECT 1 cada 5 s como máximo).
+const healthCache = new WeakMap<object, HealthEntry>();
+
+/** Ping a la BD (`SELECT 1`) con tope de tiempo y caché en memoria (5 s si ok, 1 s si falla). Sin datos sensibles. */
 export async function healthResponse(db: Db, nowMs: number = Date.now(), timeoutMs = HEALTH_TIMEOUT_MS): Promise<Response> {
-  const started = performance.now();
-  let ok = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    await Promise.race([
-      db.run(sql`SELECT 1`),
-      new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error("timeout")), timeoutMs);
-      }),
-    ]);
-    ok = true;
-  } catch {
-    ok = false;
-  } finally {
-    clearTimeout(timer);
+  let entry = healthCache.get(db);
+  if (!entry || nowMs - entry.at < 0 || nowMs - entry.at >= (entry.ok ? HEALTH_CACHE_OK_MS : HEALTH_CACHE_FAIL_MS)) {
+    const started = performance.now();
+    let ok = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        db.run(sql`SELECT 1`),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("timeout")), timeoutMs);
+        }),
+      ]);
+      ok = true;
+    } catch {
+      ok = false;
+    } finally {
+      clearTimeout(timer);
+    }
+    entry = { at: nowMs, ok, latencyMs: Math.round(performance.now() - started) };
+    healthCache.set(db, entry);
   }
   const body = {
-    status: ok ? "ok" : "error",
+    status: entry.ok ? "ok" : "error",
     version: pkg.version,
     time: new Date(nowMs).toISOString(),
-    db: { ok, latencyMs: Math.round(performance.now() - started) },
+    db: { ok: entry.ok, latencyMs: entry.latencyMs },
   };
-  return jsonResponse(body, ok ? 200 : 503, "no-store");
+  return jsonResponse(body, entry.ok ? 200 : 503, "no-store");
 }
 
 export async function menuResponse(db: Db): Promise<Response> {

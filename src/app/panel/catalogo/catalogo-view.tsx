@@ -12,6 +12,7 @@ import type { CatalogProduct } from "@/lib/services/catalog";
 import { setProductActiveAction } from "./actions";
 import { CategoriesDialog } from "./category-dialog";
 import { ProductDialog, type ProductTarget } from "./product-dialog";
+import { NO_RECIPE_NOTICE, showNoRecipeNotice } from "./recipe-notice";
 import type { CategoryOption } from "./types";
 
 type Filter = "todos" | "activos" | "inactivos";
@@ -179,6 +180,12 @@ export function CatalogoView({
                           {p.active ? "Activo" : "Inactivo"}
                         </span>
                       </div>
+                      {showNoRecipeNotice(p) && (
+                        <p className="rounded-md border border-warning bg-warning-bg px-2 py-1 text-sm font-semibold text-warning" role="note">
+                          <span aria-hidden>⚠ </span>
+                          {NO_RECIPE_NOTICE}
+                        </p>
+                      )}
                       {canEdit && (
                         <div className="mt-1 flex flex-wrap gap-2">
                           <Button variant="secondary" onClick={() => setTarget(p)} aria-label={`Editar ${p.name}`}>

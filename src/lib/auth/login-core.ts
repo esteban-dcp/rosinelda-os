@@ -7,6 +7,10 @@ import type { SessionUser } from "./session-user";
 // Limitación de intentos en memoria (por instancia): MAX fallos por IP+email en la ventana.
 const MAX_FAILS = 5;
 const WINDOW_MS = 10 * 60 * 1000;
+// Tope duro de claves: un atacante que rote IP/correo no puede hacer crecer el Map sin límite.
+const MAX_KEYS = 5000;
+// El Map conserva el orden de inserción y las entradas se (re)crean al abrir la ventana, así que
+// van ordenadas por `first`: las caducadas están siempre al principio.
 const fails = new Map<string, { count: number; first: number }>();
 
 const rkey = (ip: string, email: string) => `${ip}|${email.toLowerCase()}`;
@@ -21,11 +25,34 @@ export function isRateLimited(ip: string, email: string, now = Date.now()): bool
   return e.count >= MAX_FAILS;
 }
 
-function recordFail(ip: string, email: string, now: number) {
+function purge(now: number) {
+  for (const [k, e] of fails) {
+    if (now - e.first <= WINDOW_MS) break;
+    fails.delete(k);
+  }
+  // Si aun así se llena, descarta las más antiguas.
+  for (const k of fails.keys()) {
+    if (fails.size < MAX_KEYS) break;
+    fails.delete(k);
+  }
+}
+
+/** Exportada solo para pruebas (authenticate la usa tras un fallo). */
+export function recordFail(ip: string, email: string, now: number) {
   const k = rkey(ip, email);
   const e = fails.get(k);
-  if (!e || now - e.first > WINDOW_MS) fails.set(k, { count: 1, first: now });
-  else e.count++;
+  if (e && now - e.first <= WINDOW_MS) {
+    e.count++;
+    return;
+  }
+  fails.delete(k); // reinsertar al final para conservar el orden por `first`
+  purge(now);
+  fails.set(k, { count: 1, first: now });
+}
+
+/** Claves en memoria (solo pruebas). */
+export function rateLimitSize(): number {
+  return fails.size;
 }
 
 export function resetRateLimit() {
