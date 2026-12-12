@@ -1,8 +1,10 @@
 "use client";
 
 import { Open_Sans } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 
+const myriadPro = localFont({ src: "./fonts/MyriadPro-Bold.otf", variable: "--font-myriad", weight: "700", display: "swap" });
 const openSans = Open_Sans({ variable: "--font-open-sans", subsets: ["latin"], style: ["normal", "italic"] });
 
 /**
@@ -12,7 +14,7 @@ const openSans = Open_Sans({ variable: "--font-open-sans", subsets: ["latin"], s
 export default function GlobalError({ retry, reset }: { error: unknown; retry?: () => void; reset?: () => void }) {
   const again = () => (retry ?? reset ?? (() => window.location.reload()))();
   return (
-    <html lang="es" className={`${openSans.variable} h-full antialiased`}>
+    <html lang="es" className={`${myriadPro.variable} ${openSans.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col">
         <title>Algo se derritió · La Rosinelda</title>
         <main className="relative flex flex-1 flex-col items-center justify-center gap-5 overflow-hidden bg-surface-2 px-4 py-20 text-center">

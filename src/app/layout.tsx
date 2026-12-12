@@ -1,12 +1,21 @@
 import type { Metadata, Viewport } from "next";
 import { Open_Sans } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { siteUrl } from "@/lib/site-url";
 import { THEME_COLOR_DARK, THEME_COLOR_LIGHT } from "@/styles/brand-meta";
 import { SwRegister } from "@/components/pwa/sw-register";
 
-// Fuente oficial: Myriad Pro (comercial, no se publica). Respaldo oficial de la guía visual: Open Sans,
-// variable (300–800) con cursiva, para títulos, menú, botones y texto.
+// Fuente oficial entregada por la marca: Myriad Pro. Solo se recibió el peso Bold, así que se usa en
+// títulos, menú, botones y todo texto en negrita (ver globals.css). Para el texto corrido y la cursiva
+// editorial (que Myriad Bold no tiene) queda el respaldo oficial de la guía: Open Sans (300–800, cursiva).
+const myriadPro = localFont({
+  src: "./fonts/MyriadPro-Bold.otf",
+  variable: "--font-myriad",
+  weight: "700",
+  style: "normal",
+  display: "swap",
+});
 const openSans = Open_Sans({
   variable: "--font-open-sans",
   subsets: ["latin"],
@@ -38,7 +47,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="es"
-      className={`${openSans.variable} h-full antialiased`}
+      className={`${myriadPro.variable} ${openSans.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
         {children}

@@ -9,12 +9,20 @@ body {
   caret-color: var(--primary-text);
 }
 
-/* Títulos en Open Sans (respaldo oficial de Myriad Pro): pesos altos y tracking cerrado. */
+/* Myriad Pro (fuente oficial; solo se recibió el peso Bold): títulos, menú, botones y todo lo que
+   va en negrita. El texto corrido (peso normal) queda en Open Sans, el respaldo oficial. */
 h1,
 h2,
 h3,
-.font-display {
-  font-family: var(--font-display);
+.font-display,
+button,
+:is(.font-semibold, .font-bold, .font-extrabold) {
+  font-family: var(--font-brand);
+}
+
+/* Cursiva editorial: Myriad Bold no tiene cursiva real, así que el acento va en Open Sans cursiva. */
+:is(.italic, em, i) {
+  font-family: var(--font-accent);
 }
 
 /* Superficies del navegador también con la marca */

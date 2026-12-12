@@ -419,7 +419,7 @@ El Vibe Pack oficial (logo, guía visual y fuente) está aplicado en toda la app
 | Logo SVG | `public/brand/logo.svg` (vectorial, 7 HEX del logo), `emblem.svg` (helado, para ≤ 64 px), `src/app/icon.svg`, `apple-icon.png`, `opengraph-image.png`; componentes `BrandMark` (estático) y `LogoSvg` (inline) | Optimizar el nuevo SVG con `pnpm dlx svgo@3 --config scripts/svgo.logo.mjs -i <logo.svg> -o public/brand/logo.svg` y regenerar todo con `node scripts/logo-assets.mjs`. |
 | Paleta de 3 colores | `--brand-1..3` en `src/styles/brand.css`: **rojo `#BB1F34`** (CTA), **celeste `#7DCBE3`** (fondos frescos), **amarillo `#FBD356`** (promos). Café `#61340E`/`#875C38`, beige `#D9C090` y blanco son neutros del logo | Editar los HEX, copiar el rojo a `brand-meta.ts` y correr `contrast.test.ts` (falla si algo baja de AA). |
 | Micro-animación | `LogoReveal` (`src/components/brand/logo-reveal.tsx`) + `.vp-logo` en `motion.css`: el logo se arma por colores al cargar (≤ 1,2 s) y se vuelve a armar al pasar el cursor por el logo de la cabecera | Reemplazar el componente manteniendo sus props o cambiar los keyframes `vp-logo-*`. |
-| Fuente | Open Sans (respaldo oficial de Myriad Pro, que es comercial) vía `next/font/google` en `src/app/layout.tsx` | Cambiar la familia en `layout.tsx` y `--font-*` en `brand.css`. |
+| Fuente | Myriad Pro Bold (oficial, `next/font/local`) en títulos, menú y botones; Open Sans (respaldo oficial) en texto corrido y cursiva, ambas en `src/app/layout.tsx` | Cambiar la familia en `layout.tsx` y `--font-*` en `brand.css`. |
 
 <!-- /VIBE-PACK -->
 

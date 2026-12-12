@@ -193,6 +193,8 @@
   --spacing-section: var(--space-section);
   --spacing-tap: var(--tap-min);
 
-  --font-display: var(--font-open-sans), system-ui, sans-serif;
+  --font-display: var(--font-myriad), var(--font-open-sans), system-ui, sans-serif;
   --font-sans: var(--font-open-sans), system-ui, sans-serif;
+  --font-brand: var(--font-myriad), var(--font-open-sans), system-ui, sans-serif;
+  --font-accent: var(--font-open-sans), system-ui, sans-serif;
 }
