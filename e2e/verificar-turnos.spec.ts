@@ -160,9 +160,11 @@ test("e) el admin anula la factura: la verificación pasa a ANULADA (con fecha, 
 
 test("f) token alterado (firma, id o formato): 404 con el mismo mensaje y sin revelar cuál falló", async () => {
   const page = anon.page;
-  const [head, sig] = verifyUrl.split(".");
+  // El token es lo que sigue a "/verificar/"; el host también lleva puntos, así que no se parte la URL entera.
+  const origin = new URL(verifyUrl).origin;
+  const [head, sig] = verifyUrl.slice(verifyUrl.lastIndexOf("/") + 1).split(".");
   const flip = (s: string) => s.slice(0, -1) + (s.endsWith("A") ? "B" : "A");
-  const bad = [`${head}.${flip(sig)}`, `${flip(head)}.${sig}`, `${head}.${sig.slice(1)}`, `${new URL(verifyUrl).origin}/verificar/no-es-un-token`];
+  const bad = [`${origin}/verificar/${head}.${flip(sig)}`, `${origin}/verificar/${flip(head)}.${sig}`, `${origin}/verificar/${head}.${sig.slice(1)}`, `${origin}/verificar/no-es-un-token`];
   const bodies = new Set<string>();
   for (const url of bad) {
     const res = await page.goto(url);

@@ -233,7 +233,7 @@ test("q) la factura trae el QR de demostración y el botón de ticket 80 mm", as
   await expect(qr).toBeVisible();
   expect(await qr.evaluate((el) => el.tagName.toLowerCase())).toBe("svg");
   expect((await qr.locator("path").getAttribute("d"))?.length ?? 0).toBeGreaterThan(100); // módulos dibujados
-  await expect(art.getByText("QR de demostración · sin validez tributaria")).toBeVisible();
+  await expect(art.getByText("QR de demostración · escanéalo para verificar · sin validez tributaria")).toBeVisible();
   await expect(art).toContainText("Comprobante de demostración, sin validez tributaria.");
 
   // Ticket 80 mm: window.print se sustituye para registrar el formato sin abrir el diálogo del sistema.
