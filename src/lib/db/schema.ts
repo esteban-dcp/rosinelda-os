@@ -140,6 +140,8 @@ export const recipeItems = sqliteTable(
   (t) => [
     primaryKey({ columns: [t.productId, t.supplyId] }),
     check("recipe_qty_positive", sql`${t.qty} > 0`),
+    // Búsqueda inversa (¿qué recetas usan este insumo?): la PK solo cubre productId primero.
+    index("recipe_items_supply_idx").on(t.supplyId),
   ],
 );
 
@@ -164,19 +166,26 @@ export const stockMovements = sqliteTable(
   (t) => [
     index("stock_movements_supply_idx").on(t.supplyId),
     index("stock_movements_ref_idx").on(t.refType, t.refId),
+    // Historial (orden por fecha, filtro por rango) y consumo de los últimos días para reponer.
+    index("stock_movements_created_at_idx").on(t.createdAt),
   ],
 );
 
 // ───────────── Clientes ─────────────
-export const customers = sqliteTable("customers", {
-  id: id(),
-  docType: text("doc_type", { enum: ["cedula", "ruc", "pasaporte"] }).notNull(),
-  docNumber: text("doc_number").notNull(),
-  name: text("name").notNull(),
-  email: text("email"),
-  phone: text("phone"),
-  createdAt: createdAt(),
-});
+export const customers = sqliteTable(
+  "customers",
+  {
+    id: id(),
+    docType: text("doc_type", { enum: ["cedula", "ruc", "pasaporte"] }).notNull(),
+    docNumber: text("doc_number").notNull(),
+    name: text("name").notNull(),
+    email: text("email"),
+    phone: text("phone"),
+    createdAt: createdAt(),
+  },
+  // Un documento = un cliente: evita duplicados por altas simultáneas (puntos y compras se repartirían).
+  (t) => [uniqueIndex("customers_doc_number_uq").on(t.docNumber)],
+);
 
 // ───────────── Ventas ─────────────
 export const sales = sqliteTable(
@@ -228,6 +237,8 @@ export const sales = sqliteTable(
     index("sales_created_at_idx").on(t.createdAt),
     index("sales_fulfillment_idx").on(t.fulfillmentStatus, t.createdAt),
     uniqueIndex("sales_idempotency_key_uq").on(t.idempotencyKey),
+    // Compras completadas de un cliente (programa de puntos, en cada cobro y en el POS).
+    index("sales_customer_status_idx").on(t.customerId, t.status),
   ],
 );
 
@@ -282,27 +293,34 @@ export const paymentAttempts = sqliteTable(
   (t) => [index("payment_attempts_sale_idx").on(t.saleId)],
 );
 
-export const invoices = sqliteTable("invoices", {
-  id: id(),
-  saleId: text("sale_id")
-    .notNull()
-    .unique()
-    .references(() => sales.id),
-  // Secuencial único, tomado de counters('invoice').
-  number: integer("number").notNull().unique(),
-  // Formato 001-001-000000123 (establecimiento-punto-secuencial).
-  numberLabel: text("number_label").notNull().unique(),
-  customerId: text("customer_id")
-    .notNull()
-    .references(() => customers.id),
-  status: text("status", { enum: ["emitida", "anulada"] })
-    .notNull()
-    .default("emitida"),
-  voidReason: text("void_reason"),
-  voidedAt: integer("voided_at"),
-  voidedBy: text("voided_by").references(() => users.id),
-  createdAt: createdAt(),
-});
+export const invoices = sqliteTable(
+  "invoices",
+  {
+    id: id(),
+    saleId: text("sale_id")
+      .notNull()
+      .unique()
+      .references(() => sales.id),
+    // Secuencial único, tomado de counters('invoice').
+    number: integer("number").notNull().unique(),
+    // Formato 001-001-000000123 (establecimiento-punto-secuencial).
+    numberLabel: text("number_label").notNull().unique(),
+    customerId: text("customer_id")
+      .notNull()
+      .references(() => customers.id),
+    status: text("status", { enum: ["emitida", "anulada"] })
+      .notNull()
+      .default("emitida"),
+    voidReason: text("void_reason"),
+    voidedAt: integer("voided_at"),
+    voidedBy: text("voided_by").references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    // Filtro por rango de fechas del listado de facturas.
+    index("invoices_created_at_idx").on(t.createdAt),
+  ],
+);
 
 // ───────────── Fidelidad ─────────────
 // Canje del premio "cada N compras, un helado gratis". El contador de compras NO se guarda: se deriva

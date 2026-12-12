@@ -47,3 +47,19 @@ describe("createCustomer", () => {
     await expect(createCustomer({ db }, { docNumber: "1000000001", name: "Otro" })).rejects.toMatchObject({ code: "CLIENTE_DUPLICADO" });
   });
 });
+
+describe("createCustomer · altas simultáneas", () => {
+  it("con el mismo documento queda un solo cliente y el resto recibe CLIENTE_DUPLICADO", async () => {
+    const results = await Promise.allSettled(
+      Array.from({ length: 6 }, (_, i) => createCustomer({ db }, { docNumber: "1000000077", name: `Cliente ${i}` })),
+    );
+    const ok = results.filter((r) => r.status === "fulfilled");
+    const dup = results.filter(
+      (r) => r.status === "rejected" && (r.reason as { code?: string }).code === "CLIENTE_DUPLICADO",
+    );
+    expect(ok).toHaveLength(1);
+    expect(dup).toHaveLength(5);
+    const found = await findCustomerByDoc({ db }, "1000000077");
+    expect(found).not.toBeNull();
+  });
+});

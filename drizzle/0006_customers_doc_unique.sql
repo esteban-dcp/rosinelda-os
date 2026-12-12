@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX IF NOT EXISTS `customers_doc_number_uq` ON `customers` (`doc_number`);

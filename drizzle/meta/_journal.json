@@ -36,6 +36,20 @@
       "when": 1797027473484,
       "tag": "0004_loyalty_points",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797043260903,
+      "tag": "0005_perf_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797044433816,
+      "tag": "0006_customers_doc_unique",
+      "breakpoints": true
     }
   ]
 }

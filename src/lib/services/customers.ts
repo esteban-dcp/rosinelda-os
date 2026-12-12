@@ -33,6 +33,16 @@ export async function findCustomerByDoc(deps: Deps, docNumber: string): Promise<
   return row ?? null;
 }
 
+/** Drizzle envuelve el error del driver ("Failed query…"): la causa real viaja en `cause`. */
+function isUniqueViolation(err: unknown): boolean {
+  for (let e: unknown = err, depth = 0; e && depth < 5; depth++) {
+    const { message, code, cause } = e as { message?: unknown; code?: unknown; cause?: unknown };
+    if (/UNIQUE|SQLITE_CONSTRAINT/i.test(`${String(message ?? "")} ${String(code ?? "")}`)) return true;
+    e = cause;
+  }
+  return false;
+}
+
 export async function createCustomer(deps: Deps, input: NewCustomerInput): Promise<Customer> {
   const doc = typeof input?.docNumber === "string" ? input.docNumber.trim() : "";
   const docType = docTypeFor(doc);
@@ -51,9 +61,21 @@ export async function createCustomer(deps: Deps, input: NewCustomerInput): Promi
   if (existing) {
     throw new DomainError("CLIENTE_DUPLICADO", `Ya existe un cliente con el documento ${doc}: ${existing.name}.`);
   }
-  const [row] = await deps.db
-    .insert(customers)
-    .values({ docType, docNumber: doc, name, email: rawEmail === "" ? null : rawEmail })
-    .returning();
-  return row;
+  try {
+    const [row] = await deps.db
+      .insert(customers)
+      .values({ docType, docNumber: doc, name, email: rawEmail === "" ? null : rawEmail })
+      .returning();
+    return row;
+  } catch (err) {
+    // Alta simultánea con el mismo documento: gana el UNIQUE de la BD (customers_doc_number_uq).
+    if (isUniqueViolation(err)) {
+      const winner = await findCustomerByDoc(deps, doc);
+      throw new DomainError(
+        "CLIENTE_DUPLICADO",
+        `Ya existe un cliente con el documento ${doc}${winner ? `: ${winner.name}` : ""}.`,
+      );
+    }
+    throw err;
+  }
 }
