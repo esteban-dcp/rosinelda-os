@@ -1,23 +1,14 @@
 import QRCode from "qrcode";
+import { signVerifyToken, verifyUrl } from "@/lib/domain/verify-token";
 
 /**
- * Payload del QR de demostración del comprobante. NO es la clave de acceso del SRI:
- * solo identifica la factura dentro de la demo y no lleva datos personales del cliente.
- *
- *   ROSINELDA-DEMO|<n.º factura>|<total en centavos>|<fecha ISO UTC>
+ * Payload del QR del comprobante: la URL pública de verificación `<origen>/verificar/<id>.<firma>`
+ * (ver domain/verify-token.ts). Al escanearlo se abre una página sin sesión que confirma si la
+ * factura existe y su estado. No lleva datos personales ni el motivo de anulación.
+ * `origin` sale de la solicitud (nunca hardcodeado); `secret` por defecto es SESSION_SECRET.
  */
-export const QR_PREFIX = "ROSINELDA-DEMO";
-
-/** Escapa el separador "|", el "%" y los caracteres de control (percent-encoding). */
-export function escapeQrField(value: string): string {
-  return value.replace(/[%|\u0000-\u001f\u007f]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`);
-}
-
-export function invoiceQrPayload(input: { numberLabel: string; totalCents: number; createdAt: number }): string {
-  const { numberLabel, totalCents, createdAt } = input;
-  if (!Number.isSafeInteger(totalCents) || totalCents < 0) throw new Error("Total inválido para el QR");
-  if (!Number.isFinite(createdAt)) throw new Error("Fecha inválida para el QR");
-  return [QR_PREFIX, escapeQrField(numberLabel.trim()), String(totalCents), new Date(createdAt).toISOString()].join("|");
+export function invoiceQrPayload(input: { invoiceId: string; origin: string; secret?: string }): string {
+  return verifyUrl(input.origin, signVerifyToken(input.invoiceId, input.secret));
 }
 
 /**

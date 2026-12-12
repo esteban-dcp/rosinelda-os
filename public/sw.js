@@ -27,6 +27,8 @@ function strategyFor(method, url, mode, origin) {
   const u = new URL(url);
   if (u.origin !== origin) return "network";
   if (u.pathname.startsWith("/api/")) return "network";
+  // Páginas públicas en vivo (verificación del QR y pantalla de turnos): nunca se interceptan ni tienen respaldo /offline.
+  if (u.pathname === "/turnos" || u.pathname.startsWith("/turnos/") || u.pathname.startsWith("/verificar/")) return "network";
   if (mode === "navigate") return "navigate";
   if (u.pathname.startsWith("/_next/static/")) return "static";
   if (u.pathname.startsWith("/icons/") || u.pathname.startsWith("/brand/")) return "static";

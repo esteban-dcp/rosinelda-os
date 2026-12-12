@@ -30,6 +30,13 @@ describe("service worker", () => {
     expect(s("GET", "/api/x", "navigate")).toBe("network");
   });
 
+  it("las páginas públicas en vivo (/turnos y /verificar) no se interceptan ni tienen respaldo offline", () => {
+    for (const path of ["/turnos", "/turnos/", "/verificar/abc.def"]) {
+      expect(s("GET", path, "navigate")).toBe("network");
+      expect(s("GET", `${path}?_rsc=1`)).toBe("network");
+    }
+  });
+
   it("HTML y RSC dinámicos van a la red sin caché; solo las navegaciones tienen respaldo /offline", () => {
     expect(s("GET", "/panel?_rsc=1")).toBe("network");
     expect(s("GET", "/panel/facturas", "navigate")).toBe("navigate");

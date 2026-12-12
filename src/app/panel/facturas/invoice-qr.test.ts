@@ -1,36 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { escapeQrField, invoiceQrPayload, QR_PREFIX, qrSvgPath } from "./invoice-qr";
+import { verifyVerifyToken } from "@/lib/domain/verify-token";
+import { invoiceQrPayload, qrSvgPath } from "./invoice-qr";
 
-const base = { numberLabel: "001-001-000000042", totalCents: 1234, createdAt: Date.UTC(2026, 11, 11, 15, 30, 0) };
+const SECRET = "s".repeat(40);
+const base = { invoiceId: "0b9f1c2e-7d34-4a58-9d1e-3c6a5f7e8b90", origin: "https://rosinelda.example", secret: SECRET };
 
 describe("invoiceQrPayload", () => {
-  it("formato exacto: prefijo|número|centavos|fecha ISO", () => {
-    expect(invoiceQrPayload(base)).toBe("ROSINELDA-DEMO|001-001-000000042|1234|2026-12-11T15:30:00.000Z");
+  it("es la URL pública de verificación con el token firmado", () => {
+    const url = new URL(invoiceQrPayload(base));
+    expect(url.origin).toBe("https://rosinelda.example");
+    const [, seg, token] = url.pathname.split("/");
+    expect(seg).toBe("verificar");
+    expect(verifyVerifyToken(token, SECRET)).toBe(base.invoiceId);
   });
 
-  it("tiene exactamente 4 campos y solo los datos permitidos (sin cliente, cédula ni cajero)", () => {
-    const parts = invoiceQrPayload(base).split("|");
-    expect(parts).toHaveLength(4);
-    expect(parts[0]).toBe(QR_PREFIX);
-    // Aunque se pase un objeto con más datos, el payload ignora todo lo demás.
-    const withPersonal = { ...base, customerName: "Ana Pérez", docNumber: "1712345678" } as typeof base;
-    const out = invoiceQrPayload(withPersonal);
+  it("no lleva datos personales ni importes: solo el id firmado", () => {
+    const out = invoiceQrPayload({ ...base, customerName: "Ana Pérez", docNumber: "1712345678", totalCents: 1234 } as typeof base);
     expect(out).not.toContain("Ana");
     expect(out).not.toContain("1712345678");
+    expect(out).not.toContain("1234");
+    expect(out).not.toContain("ROSINELDA-DEMO");
   });
 
-  it("escapa el separador, el % y caracteres de control del número", () => {
-    expect(escapeQrField("a|b%c\nd")).toBe("a%7Cb%25c%0Ad");
-    const parts = invoiceQrPayload({ ...base, numberLabel: "001|002" }).split("|");
-    expect(parts).toHaveLength(4);
-    expect(parts[1]).toBe("001%7C002");
-  });
-
-  it("total 0 válido; rechaza totales negativos o con decimales y fechas inválidas", () => {
-    expect(invoiceQrPayload({ ...base, totalCents: 0 }).split("|")[2]).toBe("0");
-    expect(() => invoiceQrPayload({ ...base, totalCents: -1 })).toThrow();
-    expect(() => invoiceQrPayload({ ...base, totalCents: 12.5 })).toThrow();
-    expect(() => invoiceQrPayload({ ...base, createdAt: Number.NaN })).toThrow();
+  it("respeta el origen de la solicitud (barra final) y rechaza ids inválidos", () => {
+    expect(invoiceQrPayload({ ...base, origin: "http://localhost:3190/" })).toMatch(/^http:\/\/localhost:3190\/verificar\//);
+    expect(() => invoiceQrPayload({ ...base, invoiceId: "a b" })).toThrow();
   });
 });
 
@@ -40,5 +34,10 @@ describe("qrSvgPath", () => {
     expect(size).toBeGreaterThanOrEqual(21);
     expect((size - 17) % 4).toBe(0); // versión QR válida
     expect(d).toMatch(/^(M\d+ \d+h\d+v1h-\d+z)+$/);
+  });
+
+  it("la URL de verificación cabe en un QR escaneable (versión <= 7)", () => {
+    const { size } = qrSvgPath(invoiceQrPayload(base));
+    expect(size).toBeLessThanOrEqual(45);
   });
 });

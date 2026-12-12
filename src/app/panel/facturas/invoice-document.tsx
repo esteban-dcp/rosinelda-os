@@ -3,7 +3,7 @@ import { formatCents } from "@/components/ui/format";
 import { formatBps } from "@/lib/domain/discount";
 import type { getInvoiceDetail, getIssuerInfo } from "@/lib/services/invoices";
 import { formatDateTime, PAYMENT_LABEL } from "./list-params";
-import { invoiceQrPayload, qrSvgPath } from "./invoice-qr";
+import { qrSvgPath } from "./invoice-qr";
 import { StatusBadge } from "./status-badge";
 
 type Detail = NonNullable<Awaited<ReturnType<typeof getInvoiceDetail>>>;
@@ -30,13 +30,22 @@ const PRINT_CSS = `
   html[data-print="ticket"] .invoice-doc .inv-qr svg { width: 30mm; height: 30mm; }
 }`;
 
-export function InvoiceDocument({ d, issuer, voidedByName }: { d: Detail; issuer: Issuer; voidedByName: string | null }) {
+export function InvoiceDocument({
+  d,
+  issuer,
+  voidedByName,
+  verifyUrl,
+}: {
+  d: Detail;
+  issuer: Issuer;
+  voidedByName: string | null;
+  /** URL pública de verificación que codifica el QR (ver invoice-qr.ts). */
+  verifyUrl: string;
+}) {
   const { invoice, customer, cashier, items, payments, totals } = d;
   const voided = invoice.status === "anulada";
   const paid = payments.filter((p) => p.status === "aprobado");
-  const qr = qrSvgPath(
-    invoiceQrPayload({ numberLabel: invoice.numberLabel, totalCents: totals.totalCents, createdAt: invoice.createdAt }),
-  );
+  const qr = qrSvgPath(verifyUrl);
 
   return (
     <article
@@ -183,12 +192,13 @@ export function InvoiceDocument({ d, issuer, voidedByName }: { d: Detail; issuer
           viewBox={`-4 -4 ${qr.size + 8} ${qr.size + 8}`}
           role="img"
           aria-label={`Código QR de demostración de la factura ${invoice.numberLabel}`}
+          data-verify-url={verifyUrl}
           className="size-32 rounded-sm bg-plate text-cocoa"
           shapeRendering="crispEdges"
         >
           <path d={qr.d} fill="currentColor" />
         </svg>
-        <figcaption className="text-xs font-semibold text-muted">QR de demostración · sin validez tributaria</figcaption>
+        <figcaption className="text-xs font-semibold text-muted">QR de demostración · escanéalo para verificar · sin validez tributaria</figcaption>
       </figure>
 
       <footer className="mt-4 border-t border-dashed border-line-strong pt-3 text-center text-sm font-semibold">
