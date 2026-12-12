@@ -1,249 +1,54 @@
 /**
- * E2E de la Fase 1 de las bases del concurso, contra el entorno de producción (o E2E_BASE_URL).
+ * E2E de las bases del concurso contra el entorno de producción (o E2E_BASE_URL), parte 1.
  *
  * Es UNA secuencia (modo serial, 1 worker): cada caso deja el estado que el siguiente espera.
- * Las aserciones usan valores calculados del estado real (precios del POS, recetas y stock leídos
- * de la UI, IVA del 15 % calculado aparte con aritmética entera half-up), no números fijos.
+ * Las aserciones usan valores leídos de la UI/BD y calculados aparte con aritmética entera
+ * (IVA del 15 % half-up), nunca números fijos. La parte 2 (descuentos, factura/QR, fidelidad,
+ * reposición, PWA/API e integridad) está en produccion2.spec.ts.
  * Cada venta crea datos reales: ejecutar solo contra una base de demostración y después
- * restaurarla con `pnpm db:seed --reset`.
+ * restaurarla con `pnpm db:seed --reset` (README, sección 7).
  */
-import { expect, request as pwRequest, test, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
+import { expect, request as pwRequest, test, type Page } from "@playwright/test";
 import { BASE_URL } from "./base-url";
-
-// ───────────── constantes del dominio (bases del concurso / docs/DEMO_CREDENTIALS.md) ─────────────
-
-const ADMIN = {
-  email: process.env.E2E_ADMIN_EMAIL ?? "admin@rosinelda.test",
-  password: process.env.E2E_ADMIN_PASSWORD ?? "Rosi-Admin-Paila#2026",
-};
-const CAJERO = {
-  email: process.env.E2E_CAJERO_EMAIL ?? "cajero@rosinelda.test",
-  password: process.env.E2E_CAJERO_PASSWORD ?? "Rosi-Caja-Paila#2026",
-};
-/** IVA de las bases: 15 % = 1500 puntos básicos. */
-const IVA_BPS = 1500;
-const REJECT_LAST4 = "0000";
-const APPROVED_LAST4 = "4242";
-const INVOICE_RE = /\b(\d{3}-\d{3}-\d{9})\b/;
-
-// Productos de prueba (Sabores: sin promoción propia; la promo, si hubiera, se lee del carrito).
-const P_CASH = { name: "Mora", qty: 2 };
-const P_REJECT = { name: "Taxo", qty: 1 };
-const P_CARD = { name: "Coco", qty: 1 };
-const P_TRANSFER = { name: "Chocolate", qty: 3 };
-const P_LOW = "Café"; // su insumo Café está bajo el mínimo
-const P_OUT = "Helados de palo"; // su insumo Palitos está en 0
-
-// ───────────── utilidades puras ─────────────
-
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/** "$1.234,50" / "−$0,50" -> centavos (valor absoluto). */
-function parseMoney(text: string): number {
-  const m = /\$\s*([\d.]+),(\d{2})/.exec(text);
-  if (!m) throw new Error(`No es un monto: "${text}"`);
-  return Number(m[1].replace(/\./g, "")) * 100 + Number(m[2]);
-}
-
-/** Centavos -> "12.34" (valor para un <input>). */
-const toInput = (cents: number) => `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
-/** Centavos -> "12,34" (formato del campo de precio del catálogo). */
-const toComma = (cents: number) => toInput(cents).replace(".", ",");
-
-/** Oráculo independiente de la app: IVA = base × bps / 10000, half-up, con enteros. */
-const taxOf = (baseCents: number) => Math.floor((baseCents * IVA_BPS + 5000) / 10000);
-
-const intOf = (text: string) => Number(/-?[\d.]+/.exec(text)![0].replace(/\./g, ""));
-
-type Stock = Record<string, number>;
-type Recipe = Record<string, number>;
-
-function applyRecipe(stock: Stock, recipe: Recipe, units: number, sign: 1 | -1): Stock {
-  const next = { ...stock };
-  for (const [supply, qty] of Object.entries(recipe)) {
-    if (!(supply in next)) throw new Error(`Insumo desconocido en la receta: ${supply}`);
-    next[supply] += sign * qty * units;
-  }
-  return next;
-}
-
-// ───────────── actores (un contexto por rol; la traza la gestiona el runner) ─────────────
-
-type Actor = { ctx: BrowserContext; page: Page };
-
-async function newActor(browser: Browser): Promise<Actor> {
-  const ctx = await browser.newContext({
-    baseURL: BASE_URL,
-    viewport: { width: 1280, height: 900 },
-    locale: "es-EC",
-    timezoneId: "America/Guayaquil",
-  });
-  ctx.setDefaultTimeout(30_000);
-  ctx.setDefaultNavigationTimeout(45_000);
-  return { ctx, page: await ctx.newPage() };
-}
-
-async function login(page: Page, who: { email: string; password: string }) {
-  await page.goto("/login");
-  await page.getByLabel("Correo").fill(who.email);
-  await page.getByLabel("Contraseña").fill(who.password);
-  await page.getByRole("button", { name: "Ingresar", exact: true }).click();
-  await page.waitForURL(/\/panel\/?$/);
-}
-
-// ───────────── lecturas de la UI ─────────────
-
-/** Stock de todos los insumos desde /panel/inventario (tabla de insumos). */
-async function readStock(page: Page): Promise<Stock> {
-  await page.goto("/panel/inventario");
-  const table = page.getByRole("table", { name: "Insumos con su stock actual y mínimo" });
-  await expect(table.locator("tbody tr").first()).toBeVisible();
-  const rows = await table
-    .locator("tbody tr")
-    .evaluateAll((trs) =>
-      trs.map((tr) => [tr.querySelector("th")?.textContent?.trim() ?? "", tr.querySelector("td")?.textContent?.trim() ?? ""]),
-    );
-  expect(rows.length).toBeGreaterThan(0);
-  return Object.fromEntries(rows.map(([name, qty]) => [name, intOf(qty)]));
-}
-
-/** Receta de un producto (insumo -> cantidad por unidad) desde la pestaña Recetas, en solo lectura. */
-async function readRecipe(page: Page, product: string): Promise<Recipe> {
-  await page.goto("/panel/inventario?tab=recetas");
-  const nav = page.getByRole("navigation", { name: "Productos" });
-  await expect(nav.getByRole("link").first()).toBeVisible();
-  const href = await nav.locator("a").evaluateAll(
-    (links, name) => links.find((a) => a.querySelector("span")?.firstChild?.textContent?.trim() === name)?.getAttribute("href") ?? null,
-    product,
-  );
-  expect(href, `receta de ${product} en la lista de productos`).not.toBeNull();
-  await page.goto(href!);
-  const items = page.locator('section[aria-label="Recetas"] > div').last().locator("ul > li");
-  await expect(items.first()).toBeVisible();
-  const rows = await items.evaluateAll((lis) => lis.map((li) => [li.children[0]?.textContent?.trim() ?? "", li.children[1]?.textContent?.trim() ?? ""]));
-  return Object.fromEntries(rows.map(([name, qty]) => [name, intOf(qty)]));
-}
-
-async function invoiceCount(page: Page): Promise<number> {
-  await page.goto("/panel/facturas");
-  const summary = page.getByText(/\d+ facturas? · página \d+ de \d+/);
-  const empty = page.getByText("Aún no hay facturas");
-  await expect(summary.or(empty)).toBeVisible();
-  if (await empty.isVisible()) return 0;
-  return intOf(await summary.innerText());
-}
-
-async function publicPrice(page: Page, product: string): Promise<number> {
-  await page.goto("/");
-  const heading = page.getByRole("heading", { name: product, exact: true, level: 4 });
-  await expect(page.locator("#menu").getByRole("heading", { name: product, exact: true, level: 4 })).toBeAttached();
-  const item = page.locator("#menu li").filter({ has: heading });
-  return parseMoney((await item.locator(".price > .sr-only").first().textContent()) ?? "");
-}
-
-// ───────────── POS ─────────────
-
-const aside = (page: Page) => page.getByRole("complementary", { name: "Pedido actual" });
-const dialog = (page: Page) => page.getByRole("dialog", { name: "Cobrar pedido" });
-
-async function openPos(page: Page) {
-  await page.goto("/panel/pos");
-  await expect(page.getByRole("heading", { name: "Punto de venta" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Agregar / }).first()).toBeVisible();
-}
-
-const productButton = (page: Page, name: string) => page.getByRole("button", { name: new RegExp(`^Agregar ${escapeRe(name)}, `) });
-
-/** Agrega `qty` unidades y devuelve el precio unitario (en centavos) que muestra el POS. */
-async function addToCart(page: Page, name: string, qty: number): Promise<number> {
-  const btn = productButton(page, name);
-  const unit = parseMoney((await btn.getAttribute("aria-label")) ?? "");
-  const counter = aside(page).getByRole("group", { name: `Cantidad de ${name}`, exact: true }).locator("span");
-  for (let i = 1; i <= qty; i++) {
-    await btn.click();
-    await expect(counter).toHaveText(String(i));
-  }
-  return unit;
-}
-
-/** Valor (centavos) de una fila del resumen del pedido (lee el texto accesible, no la cifra animada). */
-async function cartCents(page: Page, label: RegExp): Promise<number> {
-  const dd = aside(page).locator("dt").filter({ hasText: label }).locator("xpath=following-sibling::dd[1]");
-  return parseMoney((await dd.locator(".sr-only").textContent()) ?? "");
-}
-
-type Totals = { subtotal: number; discount: number; tax: number; total: number };
-
-/** Comprueba el resumen del pedido contra el oráculo; el descuento (promo vigente) se lee de la UI. */
-async function checkCartTotals(page: Page, subtotal: number): Promise<Totals> {
-  await expect.poll(() => cartCents(page, /^Subtotal$/)).toBe(subtotal);
-  const discount = await cartCents(page, /^Descuento$/);
-  expect(discount).toBeLessThanOrEqual(subtotal);
-  const tax = taxOf(subtotal - discount);
-  const total = subtotal - discount + tax;
-  await expect.poll(() => cartCents(page, /^IVA/)).toBe(tax);
-  await expect.poll(() => cartCents(page, /^Total$/)).toBe(total);
-  await expect(aside(page).locator("dt").filter({ hasText: /^IVA/ })).toContainText("15 %");
-  return { subtotal, discount, tax, total };
-}
-
-async function openPayment(page: Page, total: number) {
-  await aside(page).getByRole("button", { name: /^Cobrar \$/ }).click();
-  await expect(dialog(page)).toBeVisible();
-  const shown = dialog(page).locator("p", { hasText: "Total a cobrar" }).locator("span[data-num]");
-  await expect.poll(async () => parseMoney((await shown.textContent()) ?? "")).toBe(total);
-}
-
-async function selectMethod(page: Page, label: "Efectivo" | "Tarjeta" | "Transferencia") {
-  await dialog(page).locator("label").filter({ hasText: new RegExp(`^${label}$`) }).click();
-  await expect(dialog(page).getByRole("radio", { name: label })).toBeChecked();
-}
-
-const submitPayment = (page: Page) => dialog(page).getByRole("button", { name: /^Cobrar \$/ });
-
-type Sale = { label: string; seq: number; invoiceId: string; totals: Totals; unit: number; qty: number; name: string; change?: number };
-
-/** Con la venta ya cobrada (diálogo en "¡Venta registrada!"): lee y valida el resultado y abre la factura. */
-async function finishSale(page: Page, line: { name: string; qty: number }, unit: number, totals: Totals): Promise<Sale> {
-  const dlg = dialog(page);
-  await expect(dlg.getByText("¡Venta registrada!")).toBeVisible();
-  const label = INVOICE_RE.exec(await dlg.innerText())?.[1];
-  expect(label, "número de factura en el resultado de la venta").toBeTruthy();
-  const paid = dlg.locator("dt", { hasText: "Total cobrado" }).locator("xpath=following-sibling::dd[1]");
-  expect(parseMoney((await paid.textContent()) ?? "")).toBe(totals.total);
-  const changeDd = dlg.locator("dt", { hasText: "Vuelto" }).locator("xpath=following-sibling::dd[1]");
-  const change = (await changeDd.count()) ? parseMoney((await changeDd.textContent()) ?? "") : undefined;
-
-  await dlg.getByRole("link", { name: "Ver / imprimir factura" }).click();
-  await page.waitForURL(/\/panel\/facturas\/[^/]+$/);
-  const invoiceId = new URL(page.url()).pathname.split("/").pop()!;
-  const seq = Number(label!.slice(-9));
-  return { label: label!, seq, invoiceId, totals, unit, qty: line.qty, name: line.name, change };
-}
-
-/** Valida la factura abierta contra la venta: líneas, subtotal, IVA 15 %, total y estado. */
-async function checkInvoice(page: Page, sale: Sale): Promise<Locator> {
-  const art = page.getByRole("article", { name: `Factura ${sale.label}` });
-  await expect(art).toBeVisible();
-  const dd = (label: RegExp) => art.locator("dt").filter({ hasText: label }).locator("xpath=following-sibling::dd[1]");
-  const money = async (label: RegExp) => parseMoney((await dd(label).textContent()) ?? "");
-
-  const row = art.locator("tbody tr");
-  await expect(row).toHaveCount(1);
-  const cells = row.locator("td");
-  await expect(cells.nth(0)).toHaveText(String(sale.qty));
-  await expect(cells.nth(1)).toHaveText(sale.name);
-  expect(parseMoney((await cells.nth(2).textContent()) ?? "")).toBe(sale.unit);
-
-  expect(await money(/^Subtotal$/)).toBe(sale.totals.subtotal);
-  expect(sale.totals.subtotal).toBe(sale.unit * sale.qty);
-  expect(await money(/^Base imponible$/)).toBe(sale.totals.subtotal - sale.totals.discount);
-  await expect(art.locator("dt").filter({ hasText: /^IVA/ })).toHaveText("IVA 15 %");
-  expect(await money(/^IVA/)).toBe(taxOf(sale.totals.subtotal - sale.totals.discount));
-  expect(await money(/^IVA/)).toBe(sale.totals.tax);
-  expect(await money(/^TOTAL$/)).toBe(sale.totals.total);
-  return art;
-}
+import {
+  addToCart,
+  ADMIN,
+  APPROVED_LAST4,
+  applyRecipe,
+  aside,
+  CAJERO,
+  checkCartTotals,
+  checkInvoice,
+  dialog,
+  escapeRe,
+  finishSale,
+  invoiceCount,
+  login,
+  newActor,
+  openPayment,
+  openPos,
+  P_CARD,
+  P_CASH,
+  P_LOW,
+  P_OUT,
+  P_REJECT,
+  P_TRANSFER,
+  parseMoney,
+  productButton,
+  publicPrice,
+  readRecipe,
+  readStock,
+  REJECT_LAST4,
+  selectMethod,
+  submitPayment,
+  taxOf,
+  toComma,
+  toInput,
+  type Actor,
+  type Recipe,
+  type Sale,
+  type Stock,
+} from "./helpers";
 
 // ───────────── estado compartido entre casos ─────────────
 
@@ -675,18 +480,35 @@ test("k) los números de factura creados son distintos y consecutivos", async ()
 
 // ───────────── (l) armador de helados ─────────────
 
-// Activar tras el deploy (el armador aún no está en producción).
-test.skip("l) armar helado: una línea por componente, total al centavo y stock por receta", async () => {
+type PublicPromo = { kind: "percent" | "fixed"; value: number; scope: "product" | "category" | "all"; productName: string | null; categoryName: string | null };
+
+/** Oráculo de promociones: la mayor aplicable a la línea (percent: half-up sobre la línea; fixed: por unidad, tope la línea). */
+function promoOracle(promos: PublicPromo[], line: { name: string; category: string; unit: number; qty: number }): number {
+  const sub = line.unit * line.qty;
+  const best = promos
+    .filter((p) => p.scope === "all" || (p.scope === "product" && p.productName === line.name) || (p.scope === "category" && p.categoryName === line.category))
+    .map((p) => (p.kind === "percent" ? Math.floor((sub * p.value + 50) / 100) : Math.min(p.value * line.qty, sub)));
+  return Math.min(sub, Math.max(0, ...best));
+}
+
+let builderSale: Sale;
+
+test("l) armar helado: una línea por componente, promoción y total al centavo, stock por receta", async () => {
   const page = cajero.page;
   const parts = [
-    { name: "Cono simple", qty: 1 },
-    { name: "Mora", qty: 1 },
-    { name: "Vainilla", qty: 1 },
-    { name: "Grageas", qty: 1 },
+    { name: "Cono simple", category: "Conos", qty: 1 },
+    { name: "Mora", category: "Sabores", qty: 1 },
+    { name: "Vainilla", category: "Sabores", qty: 1 },
+    { name: "Grageas", category: "Toppings", qty: 1 },
   ];
   const partRecipes = new Map<string, Recipe>();
   for (const p of parts) partRecipes.set(p.name, await readRecipe(page, p.name));
   let expected = await readStock(page);
+
+  // Promociones vigentes del sitio: oráculo independiente del descuento que muestra el POS.
+  const promoRes = await page.request.get("/api/public/promotions");
+  expect(promoRes.status()).toBe(200);
+  const promos = ((await promoRes.json()) as { promotions: PublicPromo[] }).promotions;
 
   await openPos(page);
   const units = new Map<string, number>();
@@ -694,74 +516,98 @@ test.skip("l) armar helado: una línea por componente, total al centavo y stock 
 
   await page.getByRole("button", { name: "Armar helado" }).click();
   const b = page.getByRole("dialog", { name: "Armar helado" });
+  await expect(b).toBeVisible();
   await b.locator("label").filter({ hasText: "Cono simple" }).click();
   await b.getByRole("button", { name: "Siguiente" }).click();
   await b.getByRole("button", { name: "Agregar una bola de Mora" }).click();
   await b.getByRole("button", { name: "Agregar una bola de Vainilla" }).click();
-  await expect(b.getByRole("button", { name: "Agregar una bola de Fresa" })).toBeDisabled(); // tope 2 bolas
+  await expect(b.getByRole("button", { name: "Agregar una bola de Fresa" })).toBeDisabled(); // tope de 2 bolas del cono simple
   await b.getByRole("button", { name: "Siguiente" }).click();
   await b.getByRole("button", { name: "Agregar una porción de Grageas" }).click();
   await b.getByRole("button", { name: "Siguiente" }).click();
   const subtotal = parts.reduce((s, p) => s + units.get(p.name)! * p.qty, 0);
-  await expect(b.getByRole("button", { name: /^Agregar al pedido/ })).toContainText(toComma(subtotal));
-  await b.getByRole("button", { name: /^Agregar al pedido/ }).click();
+  const addBtn = b.getByRole("button", { name: /^Agregar al pedido/ });
+  await expect(addBtn).toContainText(toComma(subtotal));
+  await addBtn.click();
   await expect(b).toBeHidden();
 
+  // Una línea por componente, cada una con su cantidad.
   for (const p of parts) {
     await expect(aside(page).getByRole("group", { name: `Cantidad de ${p.name}`, exact: true }).locator("span")).toHaveText(String(p.qty));
   }
-  const totals = await checkCartTotals(page, subtotal);
+  const promoExpected = parts.reduce((s, p) => s + promoOracle(promos, { name: p.name, category: p.category, unit: units.get(p.name)!, qty: p.qty }), 0);
+  const totals = await checkCartTotals(page, subtotal, { promo: promoExpected });
   await openPayment(page, totals.total);
   await selectMethod(page, "Efectivo");
   await dialog(page).getByRole("button", { name: "Exacto" }).click();
   await submitPayment(page).click();
   await expect(dialog(page).getByText("¡Venta registrada!")).toBeVisible();
+  const label = /\b(\d{3}-\d{3}-\d{9})\b/.exec(await dialog(page).innerText())![1];
+  const paid = dialog(page).locator("dt", { hasText: "Total cobrado" }).locator("xpath=following-sibling::dd[1]");
+  expect(parseMoney((await paid.textContent()) ?? "")).toBe(totals.total);
+
+  // Factura: una fila por componente con su precio y total de línea; subtotal, IVA y total al centavo.
+  await dialog(page).getByRole("link", { name: "Ver / imprimir factura" }).click();
+  await page.waitForURL(/\/panel\/facturas\/[^/]+$/);
+  const art = page.getByRole("article", { name: `Factura ${label}` });
+  await expect(art.locator("tbody tr")).toHaveCount(parts.length);
+  for (const p of parts) {
+    const row = art.locator("tbody tr").filter({ has: page.locator("td", { hasText: new RegExp(`^${escapeRe(p.name)}`) }) });
+    await expect(row.locator("td").nth(0)).toHaveText(String(p.qty));
+    expect(parseMoney((await row.locator("td").nth(2).textContent()) ?? "")).toBe(units.get(p.name));
+  }
+  const dd = (l: RegExp) => art.locator("dt").filter({ hasText: l }).locator("xpath=following-sibling::dd[1]");
+  expect(parseMoney((await dd(/^Subtotal$/).textContent()) ?? "")).toBe(subtotal);
+  expect(parseMoney((await dd(/^Base imponible$/).textContent()) ?? "")).toBe(subtotal - promoExpected);
+  expect(parseMoney((await dd(/^IVA/).textContent()) ?? "")).toBe(taxOf(subtotal - promoExpected));
+  expect(parseMoney((await dd(/^TOTAL$/).textContent()) ?? "")).toBe(totals.total);
+  builderSale = {
+    label,
+    seq: Number(label.slice(-9)),
+    invoiceId: new URL(page.url()).pathname.split("/").pop()!,
+    totals,
+    unit: 0,
+    qty: parts.length,
+    name: "Helado armado",
+  };
+  created.push(builderSale);
 
   for (const p of parts) expected = applyRecipe(expected, partRecipes.get(p.name)!, p.qty, -1);
-  expect(await readStock(page)).toEqual(expected);
+  stockModel = expected;
+  expect(await readStock(page)).toEqual(stockModel);
 });
 
 // ───────────── (m) pantalla de cocina ─────────────
 
-// Activar tras migrar Turso (migración 0003) y desplegar.
-test.skip("m) cocina: el pedido cobrado entra 'en preparación' y avanza a listo y entregado", async () => {
+/** Tarjeta de un pedido en cocina por su número corto ("#123"), sin confundir "#12" con "#123". */
+const kitchenCard = (page: Page, seq: number, status?: string) =>
+  page.locator(status ? `li[data-status="${status}"]` : "li[data-status]").filter({ hasText: new RegExp(`#${seq}(?!\\d)`) });
+
+test("m) cocina: el pedido nuevo entra 'en preparación', avanza de a un paso a listo y entregado, y el anulado no aparece", async () => {
   const page = cajero.page;
-  const sale = created[created.length - 1];
   await page.goto("/panel/cocina");
   await expect(page.getByRole("heading", { name: "Cocina", level: 1 })).toBeVisible();
-  const card = page.locator(`li[data-status]`).filter({ hasText: `#${sale.seq}` }).first();
+
+  // La venta del armador entra en preparación con sus componentes.
+  const card = kitchenCard(page, builderSale.seq);
+  await expect(card).toHaveCount(1);
   await expect(card).toHaveAttribute("data-status", "en_preparacion");
+  for (const name of ["Cono simple", "Mora", "Vainilla", "Grageas"]) await expect(card).toContainText(name);
+
+  // Un solo paso por vez: en preparación solo ofrece "Marcar listo".
+  await expect(card.getByRole("button", { name: /^Marcar entregado/ })).toHaveCount(0);
   await card.getByRole("button", { name: /^Marcar listo/ }).click();
-  await expect(page.locator(`li[data-status="lista"]`).filter({ hasText: `#${sale.seq}` })).toBeVisible();
-  await page.locator(`li[data-status="lista"]`).filter({ hasText: `#${sale.seq}` }).getByRole("button", { name: /^Marcar entregado/ }).click();
-  await expect(page.locator(`li[data-status="entregada"]`).filter({ hasText: `#${sale.seq}` })).toBeVisible();
-});
+  const ready = kitchenCard(page, builderSale.seq, "lista");
+  await expect(ready).toBeVisible();
+  await expect(ready.getByRole("button", { name: /^Marcar listo/ })).toHaveCount(0);
+  await ready.getByRole("button", { name: /^Marcar entregado/ }).click();
+  const done = kitchenCard(page, builderSale.seq, "entregada");
+  await expect(done).toBeVisible();
+  await expect(done.getByRole("button")).toHaveCount(0); // entregado: sin más pasos
+  await expect(kitchenCard(page, builderSale.seq)).toHaveCount(1);
 
-// ───────────── (n) programa de puntos ─────────────
-
-// Activar tras migrar Turso (migración 0004), sembrar los ajustes de fidelidad (ensure-settings) y desplegar.
-// Necesita un cliente identificado con 10 compras completadas (si no, crear 10 ventas antes) y es destructivo
-// como el resto de la secuencia: cada venta crea datos reales.
-test.skip("n) fidelidad: con 10 compras el cliente canjea un helado gratis y el cobro lo muestra", async () => {
-  const page = cajero.page;
-  await page.goto("/panel/pos");
-  await aside(page).getByRole("button", { name: /^Cliente/ }).click();
-  const clientDialog = page.getByRole("dialog", { name: "Cliente" });
-  await clientDialog.getByLabel(/Cédula/).fill("1000000001");
-  await clientDialog.getByRole("button", { name: "Buscar", exact: true }).click();
-  await clientDialog.getByRole("button", { name: "Usar", exact: true }).click();
-  await expect(aside(page).getByText("10 de 10 compras")).toBeVisible();
-
-  await page.getByRole("button", { name: /^Mora/ }).first().click(); // sabor: línea elegible
-  await aside(page).getByRole("button", { name: "Canjear helado gratis" }).click();
-  await page.getByRole("dialog", { name: "Canjear helado gratis" }).getByRole("button", { name: /Mora/ }).click();
-  await expect(aside(page).getByText(/Premio de fidelidad/).first()).toBeVisible();
-
-  await aside(page).getByRole("button", { name: /^Cobrar \$/ }).click();
-  await expect(dialog(page).getByText("Premio de fidelidad (helado gratis)")).toBeVisible();
-  await selectMethod(page, "Efectivo");
-  await dialog(page).getByRole("button", { name: "Exacto" }).click();
-  await submitPayment(page).click();
-  await expect(dialog(page).getByText("¡Venta registrada!")).toBeVisible();
-  await expect(dialog(page).getByText(/Suma 1 compra: ahora/)).toBeVisible();
+  // La venta anulada en el caso (i) ya no está en el tablero (ni en preparación ni entregada).
+  await expect(kitchenCard(page, cashSale.seq)).toHaveCount(0);
+  // Las ventas vivas de la suite siguen en preparación.
+  await expect(kitchenCard(page, created[created.length - 2].seq, "en_preparacion")).toHaveCount(1);
 });
