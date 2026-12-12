@@ -257,7 +257,7 @@ El proyecto se construyó con **Claude Code (Anthropic)**, dirigido por el parti
 - **Oráculos independientes**: los totales esperados se calculan aparte (otra implementación o SQL directo), no con la misma función que se prueba. El historial demo se contrasta con consultas SQL independientes.
 - **Concurrencia**: dos ventas por la última unidad (una triunfa), 20 ventas simultáneas con números de factura consecutivos, 10 reintentos con la misma clave (una sola venta).
 - **`pnpm db:verify`**: 10 reglas de integridad sobre la base real (stock = suma de movimientos, totales de ventas = suma de ítems, facturas sin huecos, un pago aprobado por venta, canjes de fidelidad coherentes). Corre también en la CI sobre una base sembrada.
-- **E2E con Playwright sobre la URL de producción**: 30 casos que usan el navegador como el jurado, más la verificación pública del QR.
+- **E2E con Playwright sobre la URL de producción**: 35 casos funcionales (más 10 pasadas de accesibilidad) que usan el navegador como el jurado, incluida la verificación pública del QR y una venta completa desde un celular de 390 px.
 - **Accesibilidad medida** con axe-core en claro y oscuro, celular y escritorio (0 violaciones serias) y Lighthouse; contraste AA de toda la paleta por prueba automática.
 - **CI obligatoria** (typecheck, lint, test, build, integridad) y regla de no desplegar con la CI en rojo.
 - **Hallazgos reales que atrapó este proceso**: contraste insuficiente de una insignia en modo oscuro (axe), una prueba que dependía de una variable de entorno (CI), datos de demostración que contradecían el README (auditoría final).
@@ -377,7 +377,7 @@ E2E_BASE_URL=http://localhost:3000 pnpm e2e   # otro entorno
 PLAYWRIGHT_CHROMIUM_PATH=/ruta/a/chromium pnpm e2e            # navegador instalado a mano (opcional)
 ```
 
-`playwright.config.ts`, `e2e/produccion.spec.ts` y `e2e/produccion2.spec.ts`: 30 casos en serie y con un solo worker, que usan el navegador como lo haría el jurado (roles y etiquetas accesibles, esperas por condiciones, sin pausas fijas). Los valores esperados se calculan del estado real (precios del POS, recetas y stock leídos de la interfaz; IVA del 15 % con un oráculo aparte, no con la función de la app):
+`playwright.config.ts` y `e2e/{produccion,produccion2,verificar-turnos,movil}.spec.ts`: 35 casos en serie y con un solo worker, que usan el navegador como lo haría el jurado (roles y etiquetas accesibles, esperas por condiciones, sin pausas fijas). Los valores esperados se calculan del estado real (precios del POS, recetas y stock leídos de la interfaz; IVA del 15 % con un oráculo aparte, no con la función de la app):
 
 | Caso | Qué comprueba |
 |---|---|
@@ -402,6 +402,8 @@ PLAYWRIGHT_CHROMIUM_PATH=/ruta/a/chromium pnpm e2e            # navegador instal
 | u | Inventario: un insumo bajo el mínimo muestra su reposición sugerida |
 | v | "Helado del día" del sitio coincide con el Resumen |
 | w | `pnpm db:verify` contra la base real termina con código 0 (10 reglas) |
+| QR a–g | El QR del ticket abre `/verificar/…` sin sesión (VÁLIDA, sin datos personales), pasa a ANULADA al anular, un token alterado da 404 idéntico, `/turnos` muestra solo números de pedido y la cocina avisa si falla el refresco |
+| Móvil | El cajero vende en efectivo desde 390 px y no hay scroll horizontal en ninguna pantalla |
 
 La suite **crea ventas reales**: ejecútela solo contra una base de demostración y restáurela después con `pnpm db:seed --reset` (el seed vuelve a poner las fotos del manifiesto y los ajustes).
 
