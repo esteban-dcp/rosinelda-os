@@ -1,11 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { cn } from "@/components/ui/cn";
 import { EmptyState } from "@/components/ui/feedback";
 import type { KitchenBoard, KitchenOrder } from "@/lib/services/kitchen";
 import { advanceOrderAction } from "./actions";
+import { createAudioContext, parseSoundPref, playChime, SOUND_EVENT, SOUND_KEY } from "./cocina-sound";
 import { ADVANCE, formatUpdatedAgo, newIds, REFRESH_MS } from "./kitchen-format";
 import { OrderCard } from "./order-card";
 
@@ -17,6 +18,17 @@ const COLUMNS: { id: ColumnId; title: string; tab: string; empty: string; edge: 
   { id: "entregados", title: "Entregados recientes", tab: "Entregados", empty: "Sin entregas en los últimos 30 min.", edge: "border-t-line-strong" },
 ];
 
+// Preferencia del aviso sonoro (localStorage), leída sin desajuste de hidratación (servidor: apagado).
+function subscribeSound(cb: () => void) {
+  window.addEventListener("storage", cb);
+  window.addEventListener(SOUND_EVENT, cb);
+  return () => {
+    window.removeEventListener("storage", cb);
+    window.removeEventListener(SOUND_EVENT, cb);
+  };
+}
+const readSound = () => parseSoundPref(localStorage.getItem(SOUND_KEY));
+
 export function CocinaView({ board, canUpdate }: { board: KitchenBoard; canUpdate: boolean }) {
   const router = useRouter();
   const [tab, setTab] = useState<ColumnId>("prep");
@@ -26,6 +38,10 @@ export function CocinaView({ board, canUpdate }: { board: KitchenBoard; canUpdat
   const [announce, setAnnounce] = useState("");
   const inflight = useRef(new Set<string>());
   const known = useRef<Set<string> | null>(null);
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const soundOn = useSyncExternalStore(subscribeSound, readSound, () => false);
+  const soundRef = useRef(false);
+  const audio = useRef<AudioContext | null>(null);
 
   const lists: Record<ColumnId, KitchenOrder[]> = {
     prep: board.enPreparacion,
@@ -33,18 +49,50 @@ export function CocinaView({ board, canUpdate }: { board: KitchenBoard; canUpdat
     entregados: board.entregadas,
   };
 
-  // Refresco automático: se pausa con la pestaña oculta y se pone al día al volver.
+  // Refresco automático: se pausa con la pestaña oculta y se pone al día al volver. Antes de refrescar se
+  // comprueba que el servidor responda (/api/health, solo lectura): si no, se avisa sin tocar el tablero.
   useEffect(() => {
-    const refresh = () => {
-      if (document.visibilityState === "visible") router.refresh();
+    const refresh = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const res = await fetch("/api/health", { cache: "no-store", signal: AbortSignal.timeout(4000) });
+        if (!res.ok) throw new Error(String(res.status));
+        setRefreshFailed(false);
+        router.refresh();
+      } catch {
+        setRefreshFailed(true);
+      }
     };
-    const id = setInterval(refresh, REFRESH_MS);
-    document.addEventListener("visibilitychange", refresh);
+    const id = setInterval(() => void refresh(), REFRESH_MS);
+    const onVisible = () => void refresh();
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       clearInterval(id);
-      document.removeEventListener("visibilitychange", refresh);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [router]);
+
+  // Tras recargar con el sonido ya activado no hay gesto previo: el primer toque crea/reanuda el audio.
+  useEffect(() => {
+    soundRef.current = soundOn;
+    if (!soundOn) return;
+    const unlock = () => {
+      audio.current ??= createAudioContext();
+      void audio.current?.resume().catch(() => undefined);
+    };
+    window.addEventListener("pointerdown", unlock, { once: true });
+    return () => window.removeEventListener("pointerdown", unlock);
+  }, [soundOn]);
+
+  function toggleSound() {
+    const next = !soundOn;
+    localStorage.setItem(SOUND_KEY, next ? "1" : "0");
+    window.dispatchEvent(new Event(SOUND_EVENT));
+    if (next) {
+      audio.current ??= createAudioContext(); // dentro del clic: permitido por la política de autoplay
+      if (audio.current) playChime(audio.current); // vista previa del tono
+    }
+  }
 
   // "Actualizado hace N s": se reinicia con cada tablero nuevo y avanza cada segundo.
   useEffect(() => {
@@ -65,6 +113,7 @@ export function CocinaView({ board, canUpdate }: { board: KitchenBoard; canUpdat
     if (!prev) return;
     const fresh = board.enPreparacion.filter((o) => newIds(prev, ids).includes(o.saleId));
     if (!fresh.length) return;
+    if (soundRef.current && audio.current) playChime(audio.current);
     const t = setTimeout(
       () => setAnnounce(fresh.length === 1 ? `Nuevo pedido ${fresh[0].shortLabel}` : `${fresh.length} pedidos nuevos`),
       0,
@@ -101,14 +150,42 @@ export function CocinaView({ board, canUpdate }: { board: KitchenBoard; canUpdat
           <h1 className="text-2xl font-bold">Cocina</h1>
           <p className="text-sm text-muted">Pedidos cobrados, del más antiguo al más nuevo.</p>
         </div>
-        <p className="text-sm text-muted" data-testid="updated-ago">
-          {formatUpdatedAgo(elapsed)}
-        </p>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <p className="text-sm text-muted" data-testid="updated-ago">
+            {formatUpdatedAgo(elapsed)}
+          </p>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={soundOn}
+            onClick={toggleSound}
+            className="press inline-flex min-h-11 items-center gap-2 rounded-pill border border-line-strong bg-surface px-4 text-base font-semibold text-ink hover:bg-surface-2 focus-visible:outline-3 focus-visible:outline-focus"
+          >
+            Aviso sonoro: {soundOn ? "activado" : "apagado"}
+          </button>
+          <a
+            href="/turnos"
+            target="_blank"
+            rel="noopener"
+            className="press inline-flex min-h-11 items-center rounded-pill border border-line-strong bg-surface px-4 text-base font-semibold text-ink underline hover:bg-surface-2 focus-visible:outline-3 focus-visible:outline-focus"
+          >
+            Abrir pantalla de turnos<span className="sr-only"> (se abre en una pestaña nueva)</span>
+          </a>
+        </div>
       </div>
 
       <p role="status" aria-live="polite" className="sr-only">
         {announce}
       </p>
+      {refreshFailed && (
+        <p
+          role="status"
+          data-testid="refresh-error"
+          className="mb-4 rounded-md border border-line-strong bg-error-bg p-3 text-base font-semibold text-error"
+        >
+          No se pudo actualizar, reintentando… El tablero muestra la última información recibida.
+        </p>
+      )}
       {error && (
         <p role="alert" className="mb-4 rounded-md border border-line-strong bg-error-bg p-3 text-base font-semibold text-error">
           {error}

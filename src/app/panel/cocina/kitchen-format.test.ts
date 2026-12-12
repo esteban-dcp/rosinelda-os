@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CHIME, parseSoundPref } from "./cocina-sound";
 import { ADVANCE, formatMinutes, formatUpdatedAgo, newIds, urgencyOf } from "./kitchen-format";
 
 describe("kitchen-format", () => {
@@ -17,5 +18,18 @@ describe("kitchen-format", () => {
     expect(ADVANCE.lista).toEqual({ to: "entregada", label: "Marcar entregado" });
     expect(ADVANCE.entregada).toBeNull();
     expect(newIds(new Set(["a"]), ["a", "b", "c"])).toEqual(["b", "c"]);
+  });
+});
+
+describe("cocina-sound", () => {
+  it("apagado por defecto: solo '1' lo enciende", () => {
+    expect([null, "", "0", "true", "1"].map(parseSoundPref)).toEqual([false, false, false, false, true]);
+  });
+  it("la campanilla es corta (< 1 s) y sus notas son audibles y no se salen de la ventana", () => {
+    for (const n of CHIME) {
+      expect(n.freq).toBeGreaterThan(200);
+      expect(n.freq).toBeLessThan(4000);
+      expect(n.start + n.dur).toBeLessThan(1);
+    }
   });
 });

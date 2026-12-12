@@ -8,7 +8,7 @@
  *   anterior, así que dos cocinas avanzando a la vez no se pisan.
  * - No toca dinero, stock ni facturas.
  */
-import { and, asc, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, ne, or, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db/client";
 import { customers, invoices, saleItems, sales } from "@/lib/db/schema";
 import { can, type Role } from "@/lib/auth/permissions";
@@ -186,4 +186,51 @@ export async function advanceFulfillment(
   if (again.status === "anulada") throw new DomainError("VENTA_ANULADA", "Este pedido fue anulado y ya no está en cocina.");
   if (again.fulfillment === input.to) return { saleId: input.saleId, status: input.to, changed: false };
   throw invalid();
+}
+
+// ───────────── Pantalla pública de turnos (TV) ─────────────
+
+/** Ventana y tope de la pantalla de turnos: pedidos de las últimas 3 h, máx. 30 por columna. */
+export const TURNS_WINDOW_MS = 3 * 60 * 60_000;
+export const TURNS_MAX = 30;
+
+/** Un turno público: SOLO el número de pedido (sin cliente, ítems ni ids internos). */
+export type PublicTurn = {
+  /** Número de factura (secuencial). */
+  numero: number;
+  /** "#145", para cantarlo. */
+  etiqueta: string;
+  /** Epoch ms del cobro (la pantalla puede mostrar la hora). */
+  creado: number;
+};
+
+export type PublicTurns = { preparando: PublicTurn[]; listos: PublicTurn[]; actualizado: number };
+
+/**
+ * Lector de solo lectura para la TV: ventas completadas (nunca anuladas) en preparación o listas de las
+ * últimas 3 h. Las entregadas no aparecen. Preparando: más antiguo primero; listos: el último en quedar
+ * listo primero. No devuelve nombres, documentos, ítems ni ids.
+ */
+export async function listPublicTurns(deps: Deps): Promise<PublicTurns> {
+  const { db } = deps;
+  const nowMs = (deps.now ?? Date.now)();
+  const since = nowMs - TURNS_WINDOW_MS;
+  const read = async (status: "en_preparacion" | "lista") => {
+    const order =
+      status === "lista"
+        ? [sql`COALESCE(${sales.fulfillmentUpdatedAt}, ${sales.createdAt}) DESC`, desc(invoices.number)]
+        : [asc(sales.createdAt), asc(invoices.number)];
+    const rows = await db
+      .select({ number: invoices.number, createdAt: sales.createdAt })
+      .from(sales)
+      .innerJoin(invoices, eq(invoices.saleId, sales.id))
+      .where(and(eq(sales.status, "completada"), eq(sales.fulfillmentStatus, status), gte(sales.createdAt, since)))
+      .orderBy(...order)
+      .limit(TURNS_MAX);
+    return rows.map((r) => ({ numero: r.number, etiqueta: `#${r.number}`, creado: r.createdAt }));
+  };
+  // En serie (ver nota en loyalty.ts sobre lecturas simultáneas con libSQL local).
+  const preparando = await read("en_preparacion");
+  const listos = await read("lista");
+  return { preparando, listos, actualizado: nowMs };
 }
