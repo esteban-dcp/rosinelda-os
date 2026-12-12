@@ -13,12 +13,15 @@ export function ProductGrid({
   qtyInCart,
   kindOf,
   onAdd,
+  featuredId = null,
 }: {
   products: PosProduct[];
   qtyInCart: ReadonlyMap<string, number>;
   /** Tipo de categoría del producto (para elegir su ilustración si no tiene foto). */
   kindOf: (p: PosProduct) => string | undefined;
   onAdd: (p: PosProduct, from: HTMLElement) => void;
+  /** Sabor del día: lleva el distintivo "Helado del día" en su ficha. */
+  featuredId?: string | null;
 }) {
   return (
     <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
@@ -27,15 +30,16 @@ export function ProductGrid({
         const inCart = qtyInCart.get(p.id) ?? 0;
         const atMax = inCart >= maxQtyFor(p);
         const disabled = atMax;
+        const featured = p.id === featuredId;
         return (
           <li key={p.id}>
             <button
               type="button"
               disabled={disabled}
               onClick={(e) => onAdd(p, e.currentTarget)}
-              aria-label={`Agregar ${p.name}, ${formatCents(p.priceCents)}${badge ? `, ${badge.label}` : ""}${inCart ? `, ${inCart} en el pedido` : ""}`}
+              aria-label={`Agregar ${p.name}, ${formatCents(p.priceCents)}${badge ? `, ${badge.label}` : ""}${featured ? ", helado del día" : ""}${inCart ? `, ${inCart} en el pedido` : ""}`}
               className={cn(
-                "press group relative flex h-full min-h-44 w-full flex-col overflow-hidden rounded-[1.4rem] border-2 bg-surface text-left shadow-1 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus enabled:hover:-translate-y-0.5 enabled:hover:shadow-lift disabled:cursor-not-allowed disabled:opacity-55",
+                "press group relative flex h-full min-h-44 w-full flex-col overflow-hidden rounded-[1.4rem] border-2 bg-surface text-left shadow-1 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus enabled:hover:-translate-y-0.5 enabled:hover:shadow-lift disabled:cursor-not-allowed disabled:opacity-80 disabled:[&_img]:grayscale",
                 inCart > 0 ? "border-primary-brand" : "border-transparent",
               )}
             >
@@ -92,6 +96,13 @@ export function ProductGrid({
                   )}
                 >
                   {badge.label}
+                </span>
+              )}
+              {/* Distintivo del sabor del día: también después del nombre y el precio (orden del aria-label). */}
+              {featured && " "}
+              {featured && (
+                <span className={cn("absolute left-2 rounded-pill bg-accent px-2.5 py-1 text-xs font-bold text-on-accent shadow-1", badge ? "top-12" : "top-2")}>
+                  Helado del día
                 </span>
               )}
             </button>

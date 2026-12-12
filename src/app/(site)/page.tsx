@@ -6,6 +6,7 @@ import { About } from "@/components/site/about";
 import { Promotions } from "@/components/site/promotions";
 import { Menu } from "@/components/site/menu";
 import { Gallery } from "@/components/site/gallery";
+import { BuildYourOwn } from "@/components/site/build-your-own";
 import { Visit } from "@/components/site/visit";
 import { JsonLd } from "@/components/site/json-ld";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -52,6 +53,9 @@ export default function HomePage() {
       </Suspense>
       <Suspense fallback={<SectionSkeleton rows={6} />}>
         <Menu />
+      </Suspense>
+      <Suspense fallback={<SectionSkeleton rows={4} />}>
+        <BuildYourOwn />
       </Suspense>
       <Gallery />
       <Suspense fallback={<SectionSkeleton />}>

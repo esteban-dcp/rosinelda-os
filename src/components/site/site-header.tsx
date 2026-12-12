@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { LogoReveal } from "@/components/brand/logo-reveal";
+import { cn } from "@/components/ui/cn";
 
-const NAV = [
+const NAV: { href: string; label: string; short?: string }[] = [
   { href: "/#nosotros", label: "Nosotros" },
   { href: "/#menu", label: "Carta" },
+  { href: "/#arma-tu-helado", label: "Arma tu helado", short: "Arma" },
   { href: "/#galeria", label: "Antojos" },
   { href: "/#visitanos", label: "Visítanos" },
 ];
@@ -54,11 +56,11 @@ export function SiteHeader() {
         </Link>
       </div>
       <nav aria-label="Secciones (móvil)" className="relative md:hidden">
-        <ul className="mx-auto flex max-w-6xl justify-between gap-1 overflow-x-auto px-2 pb-1">
+        <ul className="mx-auto flex max-w-6xl justify-between overflow-x-auto px-2 pb-1 [scrollbar-width:none]">
           {NAV.map((n) => (
             <li key={n.href}>
-              <Link href={n.href} className={linkCls + " px-2.5 text-[0.95rem]"}>
-                {n.label}
+              <Link href={n.href} className={cn(linkCls, "px-2 text-sm min-[400px]:px-2.5 min-[400px]:text-[0.95rem]")} aria-label={n.short ? n.label : undefined}>
+                {n.short ?? n.label}
                 <span aria-hidden className={underline} />
               </Link>
             </li>

@@ -2,7 +2,7 @@ import Image from "next/image";
 import { Reveal } from "@/components/brand/motion";
 import { ProductVisual } from "@/components/product-visual";
 import { EmptyState } from "@/components/ui/feedback";
-import { getPublicMenu } from "@/lib/services/public-site-data";
+import { getIceCreamOfTheDayName, getPublicMenu } from "@/lib/services/public-site-data";
 import type { PublicCategory, PublicProduct } from "@/lib/services/public-site";
 import { productAlt } from "@/lib/site-media";
 import { MenuFilter } from "./menu-filter";
@@ -92,7 +92,33 @@ function MenuList({ items, kind }: { items: PublicProduct[]; kind: string }) {
   );
 }
 
-function Category({ c }: { c: PublicCategory }) {
+/** "Helado del día": el sabor más pedido de la semana, destacado al inicio de su categoría. */
+function DayFlavor({ p, kind }: { p: PublicProduct; kind: string }) {
+  return (
+    <article
+      aria-labelledby={`dia-${p.id}`}
+      className="relative mb-8 grid items-center gap-4 overflow-hidden rounded-[2rem] bg-surface-2 p-5 shadow-2 ring-2 ring-brand-3 sm:grid-cols-[auto_1fr_auto] sm:gap-6 sm:p-6"
+    >
+      <span aria-hidden className="absolute -right-12 -top-12 size-44 rounded-full bg-brand-3/60 sm:-bottom-12 sm:-left-12 sm:right-auto sm:top-auto" />
+      <ProductVisual name={p.name} categoryKind={kind} className="relative size-28 justify-self-center sm:size-32" />
+      <div className="relative min-w-0">
+        <p className="inline-flex items-center gap-2 rounded-pill bg-accent px-3 py-1 text-sm font-bold text-on-accent">
+          <span aria-hidden className="size-2 rounded-full bg-on-accent" />
+          Helado del día
+        </p>
+        {/* Párrafo (no h4): el sabor sigue teniendo un solo encabezado en la carta, más abajo. */}
+        <p id={`dia-${p.id}`} className="mt-2 font-display text-3xl font-extrabold leading-tight tracking-[-0.02em] sm:text-4xl">
+          {p.name}
+        </p>
+        <p className="mt-1 max-w-[52ch] text-muted">{p.description || "El sabor que más se ha pedido esta semana en el mostrador."}</p>
+      </div>
+      <Price cents={p.priceCents} className="relative text-4xl text-primary-text sm:justify-self-end" />
+    </article>
+  );
+}
+
+function Category({ c, dayFlavor }: { c: PublicCategory; dayFlavor?: string | null }) {
+  const featured = c.kind === "sabor" && dayFlavor ? (c.products.find((p) => p.name === dayFlavor) ?? null) : null;
   const withPhoto = c.products.filter((p) => p.imageUrl).length;
   const photoLayout = withPhoto * 2 >= c.products.length;
   return (
@@ -104,13 +130,14 @@ function Category({ c }: { c: PublicCategory }) {
           {c.products.length}
         </span>
       </h3>
+      {featured && <DayFlavor p={featured} kind={c.kind} />}
       {photoLayout ? <PhotoGrid items={c.products} /> : <MenuList items={c.products} kind={c.kind} />}
     </section>
   );
 }
 
 export async function Menu() {
-  const menu = await getPublicMenu();
+  const [menu, dayFlavor] = await Promise.all([getPublicMenu(), getIceCreamOfTheDayName().catch(() => null)]);
   return (
     <section id="menu" aria-labelledby="titulo-menu" className="mx-auto max-w-6xl px-4 py-16 md:py-24">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -122,7 +149,7 @@ export async function Menu() {
       {menu.length === 0 ? (
         <EmptyState className="mt-8" title="Estamos preparando el menú" description="Vuelve muy pronto." />
       ) : (
-        <MenuFilter tabs={menu.map((c) => ({ id: c.id, name: c.name, panel: <Category c={c} /> }))} />
+        <MenuFilter tabs={menu.map((c) => ({ id: c.id, name: c.name, panel: <Category c={c} dayFlavor={dayFlavor} /> }))} />
       )}
     </section>
   );

@@ -234,3 +234,35 @@ export function addBuildToCart(cart: Cart, sel: Selection, cat: BuilderCatalog):
   }
   return next;
 }
+
+// ───────────── Sitio público ("Arma tu helado"): misma lógica, sin carrito ni stock ─────────────
+
+/** Producto de la carta pública (sin stock: el sitio no muestra existencias). */
+export type MenuProductLike = { id: string; name: string; description: string; priceCents: number; imageUrl: string | null };
+
+/** Carta pública → categorías del armador. `sellableUnits: null` = sin tope de stock (solo se arma, no se vende). */
+export function categoriesFromMenu(menu: readonly { id: string; name: string; kind: string; products: readonly MenuProductLike[] }[]): PosCategory[] {
+  return menu.map((c) => ({
+    id: c.id,
+    name: c.name,
+    kind: c.kind,
+    products: c.products.map((p) => ({ ...p, categoryId: c.id, sellableUnits: null })),
+  }));
+}
+
+const listFmt = new Intl.ListFormat("es", { style: "long", type: "conjunction" });
+
+/** "Cono simple con 3 bolas: Mora (2) y Coco · Toppings: Chispas de chocolate". */
+export function describeBuild(sel: Selection, cat: BuilderCatalog): string {
+  const base = baseOf(sel, cat);
+  if (!base) return "Elige un recipiente para empezar.";
+  const lines = builderLines(sel, cat);
+  const part = (role: BuilderLine["role"]) =>
+    lines.filter((l) => l.role === role).map((l) => (l.qty > 1 ? `${l.product.name} (${l.qty})` : l.product.name));
+  const n = scoopCount(sel);
+  if (n === 0) return `${base.product.name}, todavía sin bolas.`;
+  const toppings = part("topping");
+  return `${base.product.name} con ${n} ${n === 1 ? "bola" : "bolas"}: ${listFmt.format(part("sabor"))}${
+    toppings.length ? ` · Toppings: ${listFmt.format(toppings)}` : ""
+  }`;
+}

@@ -36,7 +36,7 @@ import {
 import type { Cart } from "./cart";
 
 const stepBtn =
-  "press inline-flex size-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-35";
+  "press inline-flex size-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50";
 
 /**
  * Asistente "Armar helado": base → sabores → toppings → resumen. Diálogo en escritorio/tablet y

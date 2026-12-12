@@ -7,7 +7,9 @@ import {
   builderLines,
   builderTotalCents,
   canBuild,
+  categoriesFromMenu,
   changeFlavor,
+  describeBuild,
   changeTopping,
   chooseBase,
   DEFAULT_CUP_CAP,
@@ -195,5 +197,47 @@ describe("precio y líneas de carrito", () => {
   it("selección inválida no toca el pedido", () => {
     const cart: Cart = [];
     expect(addBuildToCart(cart, sel({ baseId: "b1" }), cat)).toBe(cart);
+  });
+});
+
+describe("sitio público: categoriesFromMenu + describeBuild (sin carrito ni stock)", () => {
+  const menu = [
+    { id: "c1", name: "Conos", kind: "cono", products: [{ id: "b1", name: "Cono simple", description: "", priceCents: 50, imageUrl: null }] },
+    { id: "c2", name: "Copas", kind: "copa", products: [
+      { id: "b2", name: "Copa clásica", description: "Elige tus sabores", priceCents: 120, imageUrl: null },
+      { id: "x1", name: "Copa Rosinelda", description: "Copa de la casa", priceCents: 450, imageUrl: null },
+    ] },
+    { id: "c3", name: "Sabores", kind: "sabor", products: [
+      { id: "f1", name: "Mora", description: "", priceCents: 100, imageUrl: null },
+      { id: "f2", name: "Coco", description: "", priceCents: 110, imageUrl: null },
+    ] },
+    { id: "c4", name: "Toppings", kind: "topping", products: [
+      { id: "t1", name: "Chispas", description: "", priceCents: 30, imageUrl: null },
+      { id: "t2", name: "Crema", description: "", priceCents: 40, imageUrl: null },
+    ] },
+  ];
+  const cat = builderCatalog(categoriesFromMenu(menu));
+
+  it("usa la misma lógica del POS: copas-base por descripción, sin tope de stock", () => {
+    expect(cat.bases.map((b) => [b.product.id, b.kind, b.maxScoops])).toEqual([["b1", "cono", 2], ["b2", "copa", DEFAULT_CUP_CAP]]);
+    expect(cat.flavors.every((f) => f.sellableUnits === null && f.categoryId === "c3")).toBe(true);
+    let sel = chooseBase(EMPTY_SELECTION, cat, [], "b2");
+    for (let i = 0; i < 6; i++) sel = changeFlavor(sel, cat, [], "f1", 1);
+    expect(sel.flavors).toEqual({ f1: DEFAULT_CUP_CAP }); // tope por recipiente, no por stock
+  });
+
+  it("precio = suma de componentes sin IVA (oráculo a mano) y resumen en texto", () => {
+    let sel = chooseBase(EMPTY_SELECTION, cat, [], "b1");
+    expect(describeBuild(EMPTY_SELECTION, cat)).toBe("Elige un recipiente para empezar.");
+    expect(describeBuild(sel, cat)).toBe("Cono simple, todavía sin bolas.");
+    sel = changeFlavor(sel, cat, [], "f1", 1);
+    expect(describeBuild(sel, cat)).toBe("Cono simple con 1 bola: Mora");
+    sel = changeFlavor(sel, cat, [], "f1", 1);
+    sel = chooseBase(sel, cat, [], "b2");
+    sel = changeFlavor(sel, cat, [], "f2", 1);
+    sel = changeTopping(sel, cat, [], "t1", 2);
+    sel = changeTopping(sel, cat, [], "t2", 1);
+    expect(builderTotalCents(sel, cat)).toBe(120 + 2 * 100 + 110 + 2 * 30 + 40);
+    expect(describeBuild(sel, cat)).toBe("Copa clásica con 3 bolas: Mora (2) y Coco · Toppings: Chispas (2) y Crema");
   });
 });
