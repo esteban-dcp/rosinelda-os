@@ -3,11 +3,12 @@
  * historial de ventas solo se desactiva (sale_items conserva el snapshot de nombre y precio,
  * así que cambiar el precio nunca altera ventas pasadas).
  */
-import { and, asc, eq, max, ne } from "drizzle-orm";
+import { and, asc, eq, max, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/lib/db/client";
-import { categories, products } from "@/lib/db/schema";
+import { categories, products, recipeItems } from "@/lib/db/schema";
 import { DomainError } from "@/lib/domain/errors";
+import { imageUrlError } from "@/lib/domain/image-url";
 
 type Deps = { db: Db };
 
@@ -22,6 +23,8 @@ export type CatalogProduct = {
   imageUrl: string | null;
   active: boolean;
   sort: number;
+  /** false = sin filas en recipe_items: se vende sin descontar insumos ni bloquearse por stock. */
+  hasRecipe: boolean;
 };
 
 export const CATEGORY_KINDS = ["sabor", "cono", "copa", "topping", "bebida", "otro"] as const;
@@ -55,7 +58,10 @@ export const productInputSchema = z.object({
     .string()
     .trim()
     .max(500, "La URL de la imagen es demasiado larga.")
-    .refine((u) => u === "" || /^https:\/\/[^\s]+$/.test(u), "La imagen debe ser una URL https.")
+    .superRefine((u, ctx) => {
+      const m = imageUrlError(u);
+      if (m) ctx.addIssue({ code: "custom", message: m });
+    })
     .nullish()
     .transform((u) => (u ? u : null)),
   active: z.boolean({ error: "El estado no es válido." }).default(true),
@@ -85,6 +91,7 @@ const PRODUCT_COLS = {
   imageUrl: products.imageUrl,
   active: products.active,
   sort: products.sort,
+  hasRecipe: sql<number>`exists (select 1 from ${recipeItems} where ${recipeItems.productId} = ${products.id})`.mapWith(Boolean),
 };
 
 /** Todos los productos (activos e inactivos) con su categoría, para el admin. */

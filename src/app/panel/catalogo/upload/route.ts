@@ -1,4 +1,5 @@
 import { put } from "@vercel/blob";
+import { isSameOrigin } from "@/lib/api/same-origin";
 import { authErrorResponse, assertPermission } from "@/lib/auth/guards";
 import { DomainError } from "@/lib/domain/errors";
 import { MAX_IMAGE_BYTES, processProductImage, type Uploader } from "@/lib/services/image-upload";
@@ -24,8 +25,7 @@ export async function POST(request: Request) {
   }
 
   // Defensa CSRF extra: si el navegador manda Origin, debe ser el mismo host.
-  const origin = request.headers.get("origin");
-  if (origin && new URL(origin).host !== request.headers.get("host")) {
+  if (!isSameOrigin(request.headers.get("origin"), request.headers.get("host"))) {
     return Response.json({ error: "Origen no permitido." }, { status: 403 });
   }
   const declared = Number(request.headers.get("content-length") ?? 0);

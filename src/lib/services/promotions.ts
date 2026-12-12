@@ -10,6 +10,7 @@ import { z } from "zod";
 import type { Db } from "@/lib/db/client";
 import { categories, products, promotions, saleItems } from "@/lib/db/schema";
 import { DomainError } from "@/lib/domain/errors";
+import { imageUrlError } from "@/lib/domain/image-url";
 import { isPromotionLive } from "@/lib/domain/totals";
 
 type Deps = { db: Db; now?: () => number };
@@ -93,7 +94,10 @@ export const promotionInputSchema = z
       .string()
       .trim()
       .max(500, "La URL de la imagen es demasiado larga.")
-      .refine((u) => u === "" || /^https:\/\/[^\s]+$/.test(u), "La imagen debe ser una URL https.")
+      .superRefine((u, ctx) => {
+        const m = imageUrlError(u);
+        if (m) ctx.addIssue({ code: "custom", message: m });
+      })
       .nullish()
       .transform((u) => (u ? u : null)),
   })

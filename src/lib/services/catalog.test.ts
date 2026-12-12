@@ -37,8 +37,8 @@ describe("productos", () => {
   it("crea, edita y desactiva", async () => {
     const p = await createProduct({ db }, { ...base, name: "  Sundae   doble " });
     expect(p).toMatchObject({ name: "Sundae doble", priceCents: 450, categoryName: "Helados", active: true });
-    const u = await updateProduct({ db }, p.id, { ...base, name: "Sundae", priceCents: 500, imageUrl: "https://x.blob.vercel-storage.com/a.webp", categoryId: IDS.catOtros });
-    expect(u).toMatchObject({ name: "Sundae", priceCents: 500, categoryId: IDS.catOtros, imageUrl: "https://x.blob.vercel-storage.com/a.webp" });
+    const u = await updateProduct({ db }, p.id, { ...base, name: "Sundae", priceCents: 500, imageUrl: "https://x.public.blob.vercel-storage.com/a.webp", categoryId: IDS.catOtros });
+    expect(u).toMatchObject({ name: "Sundae", priceCents: 500, categoryId: IDS.catOtros, imageUrl: "https://x.public.blob.vercel-storage.com/a.webp" });
     expect((await setProductActive({ db }, p.id, false)).active).toBe(false);
     expect((await setProductActive({ db }, p.id, true)).active).toBe(true);
   });
@@ -89,5 +89,23 @@ describe("categorías", () => {
     expect(await code(createCategory({ db }, { name: "x" }))).toBe("DATOS_INVALIDOS");
     expect(await code(createCategory({ db }, { name: "Valida", kind: "raro" }))).toBe("DATOS_INVALIDOS");
     expect((await listCategories({ db })).map((x) => x.name)).toEqual(["Helados", "Otros", "Salsas"]);
+  });
+});
+
+describe("hasRecipe y URL de imagen", () => {
+  it("listProducts indica si el producto tiene receta (consulta real a recipe_items)", async () => {
+    const all = await listProducts({ db });
+    expect(all.some((p) => p.hasRecipe)).toBe(true);
+    expect(all.some((p) => !p.hasRecipe)).toBe(true);
+    const agua = all.find((p) => p.id === IDS.agua);
+    expect(agua?.hasRecipe).toBe(false);
+  });
+
+  it("la imagen debe estar en Vercel Blob; vacío/null siguen permitidos", async () => {
+    const mk = (imageUrl: string | null) => createProduct({ db }, { ...base, name: `Img ${imageUrl}`, imageUrl });
+    expect(await code(mk("https://evil.example/a.png"))).toBe("DATOS_INVALIDOS");
+    expect(await code(mk("https://abc.public.blob.vercel-storage.com/products/a.webp"))).toBe("ok");
+    expect(await code(mk(""))).toBe("ok");
+    expect(await code(mk(null))).toBe("ok");
   });
 });

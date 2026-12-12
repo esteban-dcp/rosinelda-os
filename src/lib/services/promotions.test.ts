@@ -125,6 +125,7 @@ describe("validaciones", () => {
     ["alcance inválido", { scope: "tienda" }],
     ["inicio > fin", { startsAt: NOW + DAY, endsAt: NOW }],
     ["imagen http", { imageUrl: "http://x.test/a.webp" }],
+    ["imagen de otro host", { imageUrl: "https://evil.example/a.webp" }],
     ["descripción larga", { description: "x".repeat(301) }],
   ];
   it.each(cases)("rechaza %s", async (_n, patch) => {
