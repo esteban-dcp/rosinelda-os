@@ -20,7 +20,7 @@ import { SuppliesPanel } from "./supplies-panel";
 const TAB_LABEL: Record<Tab, string> = { insumos: "Insumos", historial: "Historial", recetas: "Recetas" };
 const inputCls = "min-h-11 w-full rounded-md border border-line-strong bg-surface px-3 text-base text-ink placeholder:text-muted";
 
-export function InventarioView({ params, canEdit, nowMs }: { params: InventoryParams; canEdit: boolean; nowMs: number }) {
+export function InventarioView({ params, canEdit, canExport = false, nowMs }: { params: InventoryParams; canEdit: boolean; canExport?: boolean; nowMs: number }) {
   const { tab } = params;
   return (
     <>
@@ -50,7 +50,7 @@ export function InventarioView({ params, canEdit, nowMs }: { params: InventoryPa
         ))}
       </nav>
       <Suspense key={JSON.stringify(params)} fallback={<TabSkeleton />}>
-        {tab === "insumos" && <SuppliesTab canEdit={canEdit} nowMs={nowMs} />}
+        {tab === "insumos" && <SuppliesTab canEdit={canEdit} canExport={canExport} nowMs={nowMs} />}
         {tab === "historial" && <HistoryTab filters={params.history} />}
         {tab === "recetas" && <RecipesTab productId={params.product} canEdit={canEdit} />}
       </Suspense>
@@ -100,7 +100,7 @@ async function LowStockAlert() {
   );
 }
 
-async function SuppliesTab({ canEdit, nowMs }: { canEdit: boolean; nowMs: number }) {
+async function SuppliesTab({ canEdit, canExport, nowMs }: { canEdit: boolean; canExport: boolean; nowMs: number }) {
   let supplies;
   try {
     supplies = await listSupplies({ db });
@@ -113,7 +113,7 @@ async function SuppliesTab({ canEdit, nowMs }: { canEdit: boolean; nowMs: number
     console.error("sugerencia de reposición falló", e);
     return [];
   });
-  return <SuppliesPanel supplies={supplies} canEdit={canEdit} suggestions={suggestions} />;
+  return <SuppliesPanel supplies={supplies} canEdit={canEdit} canExport={canExport} nowMs={nowMs} suggestions={suggestions} />;
 }
 
 async function HistoryTab({ filters }: { filters: HistoryFilters }) {

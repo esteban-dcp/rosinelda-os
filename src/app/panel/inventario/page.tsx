@@ -9,5 +9,5 @@ export const metadata: Metadata = { title: "Inventario · La Rosinelda" };
 
 export default async function Page({ searchParams }: PageProps<"/panel/inventario">) {
   const user = await requirePermission("inventory:view");
-  return <InventarioView params={parseParams(await searchParams)} canEdit={can(user.role, "inventory:edit")} nowMs={currentTimeMs()} />;
+  return <InventarioView params={parseParams(await searchParams)} canEdit={can(user.role, "inventory:edit")} canExport={can(user.role, "report:export")} nowMs={currentTimeMs()} />;
 }

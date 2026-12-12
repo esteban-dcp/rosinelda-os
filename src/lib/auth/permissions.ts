@@ -16,6 +16,7 @@ export const ACTIONS = [
   "kitchen:view",
   "kitchen:update",
   "settings:edit",
+  "report:export", // descargar ventas, inventario y lista de compras en CSV (solo admin)
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];

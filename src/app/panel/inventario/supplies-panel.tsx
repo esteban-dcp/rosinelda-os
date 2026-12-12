@@ -13,7 +13,19 @@ const inputCls = "min-h-11 w-full rounded-md border border-line-strong bg-surfac
 
 const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
-export function SuppliesPanel({ supplies, canEdit, suggestions = [] }: { supplies: SupplyRow[]; canEdit: boolean; suggestions?: ReorderSuggestion[] }) {
+export function SuppliesPanel({
+  supplies,
+  canEdit,
+  canExport = false,
+  nowMs,
+  suggestions = [],
+}: {
+  supplies: SupplyRow[];
+  canEdit: boolean;
+  canExport?: boolean;
+  nowMs: number;
+  suggestions?: ReorderSuggestion[];
+}) {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<"" | SupplyStatus>("");
   const [dlg, setDlg] = useState<Dlg>(null);
@@ -40,7 +52,7 @@ export function SuppliesPanel({ supplies, canEdit, suggestions = [] }: { supplie
 
   return (
     <section aria-label="Insumos" className="@container">
-      <ReorderCard suggestions={suggestions} onRegister={canEdit ? (s) => openDlg("receive", s.supplyId, s.suggestedQty) : undefined} />
+      <ReorderCard suggestions={suggestions} nowMs={nowMs} canExport={canExport} onRegister={canEdit ? (s) => openDlg("receive", s.supplyId, s.suggestedQty) : undefined} />
       <div className="mb-4 flex flex-wrap items-end gap-3">
         <label className="flex min-w-48 flex-1 flex-col gap-1.5 text-sm font-semibold">
           Buscar insumo
@@ -64,6 +76,16 @@ export function SuppliesPanel({ supplies, canEdit, suggestions = [] }: { supplie
               Nuevo insumo
             </Button>
           </div>
+        )}
+        {canExport && (
+          <a
+            href="/panel/exportar/inventario"
+            download
+            aria-label="Descargar CSV del inventario"
+            className="press inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-[0.95rem] border border-line-strong bg-surface px-4 font-semibold text-ink hover:border-ink hover:bg-surface-2 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus"
+          >
+            <span aria-hidden>⭳</span> Descargar CSV
+          </a>
         )}
       </div>
 

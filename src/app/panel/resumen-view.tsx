@@ -9,7 +9,7 @@ import { getDashboard, guayaquilDay, PRESETS, PRESET_LABEL, presetRange, type Pr
 import { VibeSeal } from "@/components/brand/vibe-seal";
 import { CheckIcon } from "@/components/ui/icons";
 import { CountUp } from "./count-up";
-import { FlavorChart, HourlyChart, METHOD_LABEL, PaymentChart, TopProductsChart } from "./resumen-charts";
+import { FlavorChart, HourlyChart, METHOD_LABEL, PaymentChart, pct, TopProductsChart } from "./resumen-charts";
 
 const dateFmt = new Intl.DateTimeFormat("es-EC", { timeZone: "America/Guayaquil", day: "numeric", month: "short", year: "numeric" });
 const timeFmt = new Intl.DateTimeFormat("es-EC", { timeZone: "America/Guayaquil", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
@@ -17,7 +17,7 @@ const timeFmt = new Intl.DateTimeFormat("es-EC", { timeZone: "America/Guayaquil"
 const card = "vp-rise rounded-[1.4rem] border border-line bg-surface p-5 shadow-1";
 const linkCls = "font-semibold text-primary-text underline";
 
-export function ResumenView({ preset, nowMs }: { preset: Preset; nowMs: number }) {
+export function ResumenView({ preset, nowMs, canExport = false }: { preset: Preset; nowMs: number; canExport?: boolean }) {
   return (
     <>
       <header className="relative mb-6 flex items-center justify-between gap-4 overflow-hidden rounded-[1.75rem] bg-surface-2 px-5 py-5 sm:px-7">
@@ -27,7 +27,7 @@ export function ResumenView({ preset, nowMs }: { preset: Preset; nowMs: number }
         </div>
         <VibeSeal size={88} className="hidden -rotate-12 sm:block" />
       </header>
-      <PeriodForm preset={preset} />
+      <PeriodForm preset={preset} canExport={canExport} />
       <Suspense key={preset} fallback={<DashSkeleton />}>
         <Dashboard preset={preset} nowMs={nowMs} />
       </Suspense>
@@ -35,7 +35,7 @@ export function ResumenView({ preset, nowMs }: { preset: Preset; nowMs: number }
   );
 }
 
-function PeriodForm({ preset }: { preset: Preset }) {
+function PeriodForm({ preset, canExport }: { preset: Preset; canExport: boolean }) {
   return (
     <form method="get" aria-label="Periodo del resumen" className="mb-5 flex flex-wrap items-end gap-3">
       <fieldset className="min-w-0">
@@ -58,6 +58,16 @@ function PeriodForm({ preset }: { preset: Preset }) {
       >
         Actualizar
       </button>
+      {canExport && (
+        <a
+          href={`/panel/exportar/ventas?periodo=${preset}`}
+          download
+          aria-label={`Descargar CSV de ventas (${PRESET_LABEL[preset]})`}
+          className="press inline-flex min-h-11 items-center justify-center gap-2 rounded-pill border border-line-strong bg-surface px-5 font-semibold text-ink hover:border-ink hover:bg-surface-2 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus"
+        >
+          <span aria-hidden>⭳</span> Descargar CSV
+        </a>
+      )}
     </form>
   );
 }
@@ -160,10 +170,22 @@ async function Dashboard({ preset, nowMs }: { preset: Preset; nowMs: number }) {
         <>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[1.4fr_1fr_1fr]">
             <Kpi hero label="Ingresos (total con IVA)" value={<CountUp value={s.totalCents} kind="cents" />}>
-              <dl className="grid max-w-64 grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 border-t border-on-primary/25 pt-3 tabular-nums">
-                <dt>Subtotal</dt><dd className="text-right">{formatCents(s.subtotalCents)}</dd>
-                <dt>Descuentos</dt><dd className="text-right">−{formatCents(s.discountCents)}</dd>
-                <dt>IVA</dt><dd className="text-right">{formatCents(s.taxCents)}</dd>
+              <dl className="grid grid-cols-1 gap-y-0.5 border-t border-on-primary/25 pt-3 tabular-nums lg:grid-cols-3 lg:gap-y-0">
+                <div className="flex justify-between gap-3 lg:block lg:pr-3">
+                  <dt>Subtotal</dt>
+                  <dd className="lg:whitespace-nowrap lg:text-xl lg:font-bold">{formatCents(s.subtotalCents)}</dd>
+                </div>
+                <div className="flex justify-between gap-3 lg:block lg:border-l lg:border-on-primary/25 lg:px-3">
+                  <dt>Descuentos</dt>
+                  <dd className="lg:whitespace-nowrap lg:text-xl lg:font-bold">
+                    −{formatCents(s.discountCents)}
+                    {s.subtotalCents > 0 && <span className="hidden text-sm font-normal lg:block lg:whitespace-normal">{pct(s.discountCents, s.subtotalCents)} del subtotal</span>}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-3 lg:block lg:border-l lg:border-on-primary/25 lg:pl-3">
+                  <dt>IVA</dt>
+                  <dd className="lg:whitespace-nowrap lg:text-xl lg:font-bold">{formatCents(s.taxCents)}</dd>
+                </div>
               </dl>
             </Kpi>
             <Kpi i={1} label="Ventas completadas" value={<CountUp value={s.count} />} />
