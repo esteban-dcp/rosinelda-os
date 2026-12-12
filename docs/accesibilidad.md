@@ -33,11 +33,14 @@ Sin violaciones `moderate`/`minor` en ninguna pantalla.
 | Página | Rend. | Acces. | B. prácticas | SEO | LCP | CLS | TBT |
 |---|---|---|---|---|---|---|---|
 | `/` móvil | 98 | 96 → 100 local | 100 | 100 | 2,2 s | 0 | 80 ms |
+| `/` móvil (final, con 146 ventas cargadas y la máquina de medición con carga alta) | 93 | 100 | 100 | 100 | 2,8 s | 0,002 | 180 ms |
 | `/` escritorio | 100 | 96 → 100 local | 100 | 100 | 0,4 s | 0 | 0 ms |
 | `/login` móvil | 100 | 100 | 100 | 63 | 1,1 s | 0 | 70 ms |
 | `/login` escritorio | 100 | 100 | 100 | 63 | 0,3 s | 0 | 0 ms |
 
 El SEO de `/login` es bajo a propósito: lleva `noindex` (no debe aparecer en buscadores). PWA: manifiesto sin errores, sin errores de instalabilidad y service worker registrado.
+
+**Axe tras la carga final de la demo (producción):** 10 de 10 pasadas sin violaciones serias ni críticas (`e2e/a11y.spec.ts`, claro/oscuro, celular y escritorio, sitio y panel). La fila "final" de Lighthouse se midió con la máquina local bajo carga (promedio 7–10), por eso el rendimiento es menor que la medición anterior; la puntuación de accesibilidad es 100.
 
 ### Móvil y tablet del panel
 

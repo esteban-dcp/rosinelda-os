@@ -42,6 +42,14 @@ Tomadas de la URL de producción con el historial demo cargado (`pnpm db:seed-de
 |---|---|---|
 | ![Resumen](docs/screenshots/resumen.webp) | ![Inventario](docs/screenshots/inventario.webp) | ![Factura](docs/screenshots/factura.webp) |
 
+| Panel en celular: venta | Panel en celular: resumen y mapa de calor | Panel en celular: facturas |
+|---|---|---|
+| ![POS en celular](docs/screenshots/panel-pos-movil.webp) | ![Resumen en celular](docs/screenshots/panel-resumen-movil.webp) | ![Facturas en celular](docs/screenshots/panel-facturas-movil.webp) |
+
+| POS en tablet horizontal |
+|---|
+| ![POS en tablet horizontal](docs/screenshots/panel-pos-tablet-horizontal.webp) |
+
 <!-- /SCREENSHOTS -->
 
 ---
