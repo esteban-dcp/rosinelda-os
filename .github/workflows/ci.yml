@@ -22,3 +22,24 @@ jobs:
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm build
+
+  # Integridad de datos: siembra una BD local con el historial demo y exige que `db:verify` (10 reglas) no
+  # reporte violaciones; el job falla si alguna regla falla (código de salida 1).
+  integridad:
+    runs-on: ubuntu-latest
+    env:
+      TURSO_DATABASE_URL: file:./integridad.db
+      TURSO_AUTH_TOKEN: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:migrate
+      - run: pnpm db:seed --backdate-days 15
+      - run: pnpm tsx scripts/ensure-settings.ts
+      - run: pnpm db:seed-demo-sales
+      - run: pnpm db:verify
