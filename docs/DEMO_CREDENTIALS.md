@@ -11,6 +11,7 @@ Datos útiles para probar:
 
 - Tarjeta rechazada: use una tarjeta cuyos últimos 4 dígitos sean `0000` (configurable en `settings.card_reject_last4`).
 - Clientes ficticios: Consumidor final (`9999999999999`), cédula `1000000001` y RUC `1000000002001`.
+- Clientes ficticios del programa de puntos (cédulas de demostración; búscalos por cédula en el POS): `1000000101` Camila Andrade (9 de 10: a una compra del premio), `1000000102` Mateo Cevallos (10 de 10: **helado gratis disponible**), `1000000103` Valentina Morales (ya canjeó un premio), `1000000104` Sebastián Torres (3) y `1000000105` Daniela Pazmiño (6).
 - Insumos de prueba (con el historial demo cargado): **Café**, **Fresas** y **Maracuyá** están bajo el mínimo (alerta de stock bajo y reposición sugerida) y **Palitos** está agotado (0 tras un conteo físico): los "Helados de palo" aparecen agotados en el POS y no se pueden vender.
 - Reiniciar los datos de demostración desde cero (stock inicial fechado 15 días atrás, antes del periodo demo de 14 días):
 

@@ -6,6 +6,25 @@ Sistema de gestión (punto de venta, facturas, inventario, promociones) y sitio 
 - Panel de gestión: `/login` → `/panel`
 - CI: [![CI](https://github.com/esteban-dcp/rosinelda-os/actions/workflows/ci.yml/badge.svg)](https://github.com/esteban-dcp/rosinelda-os/actions/workflows/ci.yml)
 
+## Evalúa en 2 minutos
+
+**URL:** <https://rosinelda.siramong.qzz.io> · **Entrar:** `/login` → cajero `cajero@rosinelda.test` / `Rosi-Caja-Paila#2026` o administrador `admin@rosinelda.test` / `Rosi-Admin-Paila#2026` (datos ficticios; el login tiene botones para rellenarlos).
+
+| Módulo obligatorio | Dónde verlo | Prueba rápida |
+|---|---|---|
+| 1 Catálogo | `/panel/catalogo` (admin) | Cambiar un precio: se refleja al instante en el POS y en la carta de `/` |
+| 2 Punto de venta | `/panel/pos` | Armar un pedido, aplicar un descuento (el cajero tiene tope) y ver subtotal, IVA 15 % y total al centavo |
+| 3 Pago simulado | Cobrar en el POS | Efectivo con vuelto, tarjeta (termina en `0000` = rechazada, no cierra la venta) y transferencia con referencia |
+| 4 Facturación | `/panel/facturas` | Número secuencial, imprimir (A4 o ticket 80 mm) y anular con motivo; el QR abre `/verificar/…` |
+| 5 Inventario con recetas | `/panel/inventario` | La venta descuenta insumos por receta; "Helados de palo" está **agotado** y no se puede vender |
+| 6 Panel de gestión | `/panel` | Ventas del día, más vendidos, stock bajo, forma de pago y gráficos; las cifras cuadran con las ventas (`pnpm db:verify`) |
+| 7 Acceso por rol | `/login` | El cajero vende y consulta; no edita catálogo, precios ni inventario (también se rechaza en servidor) |
+| 8 Sitio promocional | `/` | Presentación, carta, promociones, contacto y mapa, desde la misma base de datos |
+
+**Extras del Anexo (los 9):** constructor de helado (en el POS y público en `/#arma-tu-helado`), POS táctil para tablet, esqueletos de carga y errores claros, "Helado del día", ticket con QR verificable, cocina (`/panel/cocina`) y pantalla de turnos para TV (`/turnos`), reposición sugerida con lista de compras, **programa de puntos** (cada 10 compras, un helado gratis) y gráficos por hora, por sabor y mapa de calor. Además: PWA instalable, exportación CSV (admin) y API pública de solo lectura.
+
+**Vibe Pack:** logo SVG oficial animado al cargar + paleta de 3 colores (Rojo `#BB1F34`, Amarillo `#FBD356`, Celeste `#7DCBE3`) en toda la interfaz; modo claro/oscuro. Detalle en la [sección 8](#8-vibe-pack).
+
 <!-- SCREENSHOTS -->
 ## Capturas
 
@@ -216,26 +235,28 @@ erDiagram
 
 ## 5. Uso de la inteligencia artificial
 
-El proyecto se desarrolló con **Claude Code (Anthropic)**, dirigido por el participante, con **subagentes por módulo** (esquema y dominio, servicios, interfaz, pruebas, optimización de imágenes). No se usaron otras herramientas de IA generativa para escribir el código.
+El proyecto se construyó con **Claude Code (Anthropic)**, dirigido por el participante. No se usaron otras herramientas de IA generativa para escribir código. El método fue **delegar en subagentes por zona de archivos** (dominio y servicios, interfaz, pruebas, datos de demostración), con modelos distintos según la tarea: Sonnet para lógica, datos y pruebas; Opus para el pulido visual y de interacción; y un revisor aparte para auditar seguridad y datos. Cada ola de trabajo terminó en commits atómicos, CI en verde y despliegue solo con la CI en verde.
 
 | Lo delegó a la IA | Lo decidió y verificó el humano |
 |---|---|
-| Borradores del esquema Drizzle, servicios, pantallas y componentes | Reglas de negocio tomadas de las bases oficiales (stock, anulación, IVA, pagos) |
-| Pruebas unitarias e de integración sobre libSQL | Arquitectura: transacción única, centavos, ledger, permisos en servidor |
-| Conversión y optimización de fotos a WebP | Revisión de cada módulo en navegador real, no solo en pruebas |
-| Documentación inicial de `docs/` | Despliegue y control de secretos |
+| Borradores del esquema Drizzle, servicios, pantallas y componentes | Reglas de negocio tomadas de las bases oficiales (stock, anulación, IVA, pagos, fidelidad) |
+| Pruebas unitarias, de integración y E2E | Arquitectura: transacción única, centavos, ledger, permisos en servidor ([ADRs](docs/decisiones.md)) |
+| Conversión y mejora de fotos, generador del historial demo | Qué descartar: un escalador con IA dejaba las fotos con aspecto plástico y se descartó; se usó remuestreo Lanczos desde los originales |
+| Auditorías de accesibilidad, rendimiento y seguridad | Revisión de cada pantalla en navegador real, despliegue y manejo de secretos |
 
-**Control de calidad**
+**Control de calidad (cómo no confiar a ciegas en la IA)**
 
-- Pruebas con **oráculos independientes**: los totales esperados se calculan aparte, no con la misma función que se prueba.
-- Pruebas de **concurrencia**: dos ventas por la última unidad (una triunfa), 20 ventas simultáneas con números de factura consecutivos y distintos, 10 reintentos con la misma clave (una sola venta).
-- **CI obligatoria** (typecheck, lint, test, build) y regla de no desplegar con CI en rojo.
-- **Verificación visual** con capturas de pantalla de cada pantalla, en claro y oscuro.
-- Contraste AA de la paleta verificado por `src/styles/contrast.test.ts`.
+- **Oráculos independientes**: los totales esperados se calculan aparte (otra implementación o SQL directo), no con la misma función que se prueba. El historial demo se contrasta con consultas SQL independientes.
+- **Concurrencia**: dos ventas por la última unidad (una triunfa), 20 ventas simultáneas con números de factura consecutivos, 10 reintentos con la misma clave (una sola venta).
+- **`pnpm db:verify`**: 10 reglas de integridad sobre la base real (stock = suma de movimientos, totales de ventas = suma de ítems, facturas sin huecos, un pago aprobado por venta, canjes de fidelidad coherentes). Corre también en la CI sobre una base sembrada.
+- **E2E con Playwright sobre la URL de producción**: 30 casos que usan el navegador como el jurado, más la verificación pública del QR.
+- **Accesibilidad medida** con axe-core en claro y oscuro, celular y escritorio (0 violaciones serias) y Lighthouse; contraste AA de toda la paleta por prueba automática.
+- **CI obligatoria** (typecheck, lint, test, build, integridad) y regla de no desplegar con la CI en rojo.
+- **Hallazgos reales que atrapó este proceso**: contraste insuficiente de una insignia en modo oscuro (axe), una prueba que dependía de una variable de entorno (CI), datos de demostración que contradecían el README (auditoría final).
 
-**Código reutilizado.** Se reaprovecharon de forma selectiva patrones de un proyecto propio anterior (**yayis-os**): tokens de diseño, componentes base y patrones de pruebas. Se reescribió todo lo que dependía de Postgres/RLS y las reglas de negocio que chocaban con las bases (permitir deuda de stock y no permitir anular). Esta app usa libSQL, permisos en servidor y anulación con reposición de stock.
+**Código reutilizado.** Se reaprovecharon de forma selectiva patrones de un proyecto propio anterior (**yayis-os**): tokens de diseño, componentes base y patrones de pruebas. Se reescribió todo lo que dependía de PostgreSQL y toda la lógica de negocio de La Rosinelda.
 
-El historial de commits (`git log`) muestra el proceso: andamiaje, CI, dominio con tests, esquema, venta atómica, y luego un commit por módulo.
+El historial de commits (`git log`) y el [`CHANGELOG.md`](CHANGELOG.md) muestran el proceso: andamiaje, CI, dominio con tests, esquema, venta atómica, un commit por módulo, y luego los extras y las auditorías.
 
 ---
 
@@ -313,6 +334,7 @@ pnpm db:seed --reset --backdate-days 15 && pnpm tsx scripts/ensure-settings.ts &
 7. **Administrador** → salir y entrar con el admin → `/panel/facturas` → **anular** la factura con un motivo → comprobar en inventario que el stock se **devolvió** (movimientos `anulacion`).
 8. En `/panel/catalogo` cambiar un precio y en `/panel/promociones` crear o editar una promoción (activa y visible en el sitio); verlo en `/panel/pos` y en el sitio público `/`.
 9. Volver como **cajero** y comprobar que no puede editar catálogo, precios, inventario, promociones ni ajustes (sin botones de edición; acceso directo a esas acciones es rechazado por el servidor).
+10. **Extras**: en el POS usar **Armar helado**, aplicar un **descuento manual** (el cajero tiene tope; el admin no) e identificar a un cliente para el **programa de puntos** (Mateo Cevallos tiene un premio disponible); en `/panel/cocina` mover un pedido a Listo y mirar `/turnos`; escanear el **QR** del ticket (abre `/verificar/…`); en `/panel` revisar el mapa de calor y, como admin, **Descargar CSV**; en `/panel/inventario`, la **lista de compras**.
 
 ### Pruebas automatizadas
 
