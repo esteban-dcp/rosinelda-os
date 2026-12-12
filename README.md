@@ -142,6 +142,17 @@ docs/                  database.md, design-system.md, DEMO_CREDENTIALS.md
 | `inventory:edit` (ingresos, ajustes, recetas) | sí | no |
 | `promo:edit` | sí | no |
 | `settings:edit` (Ajustes, IVA) | sí | no |
+| `report:export` (descargar CSV de ventas, inventario y compras) | sí | no |
+
+### Seguridad
+
+- **Contraseñas:** hash `scrypt` con sal aleatoria por usuario (`src/lib/auth/password.ts`); nunca se guardan ni se registran en claro.
+- **Sesión:** JWT firmado HS256 en una cookie `httpOnly`, `sameSite=lax` y `secure` en producción; expira solo y se revalida en servidor (firma, usuario activo y rol) en cada página y acción.
+- **Roles en servidor:** la matriz admin/cajero se verifica en el servidor (`requirePermission`/`assertPermission`), también en las rutas de exportación a CSV (solo admin); ocultar un botón no es la defensa.
+- **Intentos de login:** límite de 5 fallos por IP + correo en 10 minutos. Limitación honesta: el contador vive en la memoria de cada instancia, así que en un despliegue con varias instancias o tras un reinicio el límite no es global.
+- **Cabeceras** (`next.config.ts`): `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` (sin cámara, micrófono, geolocalización ni pagos), `Cross-Origin-Opener-Policy: same-origin` y una `Content-Security-Policy-Report-Only` (solo informa, no bloquea; admite `'unsafe-inline'` por los scripts en línea de Next).
+- **Secretos:** `SESSION_SECRET`, el token de Turso y el de Blob viven solo en variables de entorno (Vercel / `.env.local` ignorado por git); ningún secreto está en el repositorio.
+- **CSV:** las celdas de texto que empiezan por `=`, `+`, `-`, `@`, tabulador o retorno se prefijan con `'` para evitar la inyección de fórmulas en Excel o Sheets.
 
 ### Decisiones clave
 
@@ -253,7 +264,7 @@ Variables de entorno (`.env.example`, sin valores):
 
 **Despliegue en Vercel:** importar el repositorio, definir las cuatro variables en el proyecto, conectar un store de Vercel Blob y apuntar `TURSO_DATABASE_URL` a la base de Turso (ejecutar `db:migrate` y `db:seed` contra ella). Los secretos **nunca** se versionan: `.env*` está en `.gitignore` y `.vercelignore` excluye assets pesados y secretos.
 
-**Historial demo de ventas (opcional).** `pnpm db:seed-demo-sales` (`scripts/seed-demo-sales.ts`, generador en `scripts/demo-sales.ts`) puebla ~14 días de actividad para que el tablero, "Helado del día", la reposición sugerida, cocina y fidelidad tengan datos. No inserta filas a mano: cada venta, canje, anulación, ingreso de stock y cambio de estado de cocina pasa por el mismo código de producción (`createSale`, `voidInvoice`, `advanceFulfillment`, `receiveStock`, `adjustStock`) con el reloj inyectado (`deps.now`), así facturas, pagos, stock y movimientos son coherentes y `pnpm db:verify` sigue en 10/10. Es determinista (semilla fija, `--seed N`), no borra nada y aborta si ya hay ventas salvo `--force`; ejecútelo tras `db:seed` (el seed fecha el "Stock inicial" al momento de sembrar). Contra Turso hace una ida y vuelta por consulta, así que tarda unos minutos.
+**Historial demo de ventas (opcional).** `pnpm db:seed-demo-sales` (`scripts/seed-demo-sales.ts`, generador en `scripts/demo-sales.ts`) puebla ~14 días de actividad para que el tablero, "Helado del día", la reposición sugerida, cocina y fidelidad tengan datos. No inserta filas a mano: cada venta, canje, anulación, ingreso de stock y cambio de estado de cocina pasa por el mismo código de producción (`createSale`, `voidInvoice`, `advanceFulfillment`, `receiveStock`, `adjustStock`) con el reloj inyectado (`deps.now`), así facturas, pagos, stock y movimientos son coherentes y `pnpm db:verify` sigue en 10/10. Es determinista (semilla fija, `--seed N`), no borra nada y aborta si ya hay ventas salvo `--force`; ejecútelo tras `db:seed --backdate-days 15` (con 0, el valor por defecto, el seed fecha el "Stock inicial" al momento de sembrar; con 15 queda antes del periodo y el historial de inventario es cronológico). Deja Palitos en 0 por un conteo físico de cierre y Café, Fresas y Maracuyá bajo el mínimo. Contra Turso hace una ida y vuelta por consulta, así que tarda unos minutos.
 
 ### API (rutas del mismo proyecto)
 
@@ -285,7 +296,11 @@ Datos ficticios creados por `pnpm db:seed` (solo para el jurado y pruebas; no so
 | Administrador | `admin@rosinelda.test` | `Rosi-Admin-Paila#2026` |
 | Cajero | `cajero@rosinelda.test` | `Rosi-Caja-Paila#2026` |
 
-Datos útiles: tarjeta rechazada con últimos 4 dígitos `0000` (configurable en Ajustes); clientes ficticios Consumidor final (`9999999999999`), cédula `1000000001` y RUC `1000000002001`; el insumo **Café** está bajo el mínimo y **Palitos** está en 0 (los "Helados de palo" no se pueden vender: sin stock).
+Datos útiles: tarjeta rechazada con últimos 4 dígitos `0000` (configurable en Ajustes); clientes ficticios Consumidor final (`9999999999999`), cédula `1000000001` y RUC `1000000002001`. Con el historial demo cargado, los insumos **Café**, **Fresas** y **Maracuyá** están bajo el mínimo (alerta y reposición sugerida) y **Palitos** está agotado (0 por un conteo físico de cierre): los "Helados de palo" aparecen agotados en el POS y no se pueden vender. Para volver a este estado desde cero (el seed fecha el stock inicial 15 días atrás, antes del periodo demo):
+
+```bash
+pnpm db:seed --reset --backdate-days 15 && pnpm tsx scripts/ensure-settings.ts && pnpm tsx scripts/apply-photos.ts && pnpm db:seed-demo-sales
+```
 
 ### Recorrido sugerido (5 minutos)
 
@@ -294,7 +309,7 @@ Datos útiles: tarjeta rechazada con últimos 4 dígitos `0000` (configurable en
 3. Intentar cobrar con **tarjeta** terminada en `0000`: queda rechazada y no se crea venta; reintentar con otra terminación o por **transferencia** con número de referencia.
 4. Abrir la **factura** generada en `/panel/facturas`, ver el detalle e **imprimirla** (ticket de 80 mm).
 5. Revisar `/panel/inventario` (stock descontado y movimientos) y `/panel` (ventas del día, más vendidos, forma de pago).
-6. Intentar vender "Helados de palo": se rechaza por falta de **Palitos**.
+6. En `/panel/pos`, "Helados de palo" aparece **agotado** (no hay **Palitos**); en `/panel/inventario` hay 3 insumos bajo el mínimo (Café, Fresas, Maracuyá) y 1 agotado, con la reposición sugerida.
 7. **Administrador** → salir y entrar con el admin → `/panel/facturas` → **anular** la factura con un motivo → comprobar en inventario que el stock se **devolvió** (movimientos `anulacion`).
 8. En `/panel/catalogo` cambiar un precio y en `/panel/promociones` crear o editar una promoción (activa y visible en el sitio); verlo en `/panel/pos` y en el sitio público `/`.
 9. Volver como **cajero** y comprobar que no puede editar catálogo, precios, inventario, promociones ni ajustes (sin botones de edición; acceso directo a esas acciones es rechazado por el servidor).
@@ -394,4 +409,4 @@ El Vibe Pack oficial (logo, guía visual y fuente) está aplicado en toda la app
 - Los assets de marca de La Rosinelda se usan únicamente con fines del concurso.
 - Desarrollo asistido por Claude Code (Anthropic), ver sección 5.
 
-**Licencia:** proyecto de concurso, todos los derechos de marca pertenecen a sus dueños.
+**Licencia:** el código se publica bajo licencia [MIT](LICENSE). El logo, las fotos de producto y la marca de La Rosinelda **no** están incluidos en esa licencia: se usan solo con fines del concurso (ver [NOTICE](NOTICE)). Historial de cambios en [CHANGELOG.md](CHANGELOG.md).
