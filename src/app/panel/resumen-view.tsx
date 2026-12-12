@@ -5,14 +5,16 @@ import { formatCents } from "@/components/ui/format";
 import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/lib/db/client";
 import { getReorderSuggestions } from "@/lib/services/inventory";
-import { getDashboard, guayaquilDay, PRESETS, PRESET_LABEL, presetRange, type Preset } from "@/lib/services/dashboard";
+import { getDashboard, getSalesHeatmap, getWeekdayComparison, guayaquilDay, PRESETS, PRESET_LABEL, presetRange, type Preset } from "@/lib/services/dashboard";
 import { VibeSeal } from "@/components/brand/vibe-seal";
 import { CheckIcon } from "@/components/ui/icons";
 import { CountUp } from "./count-up";
-import { FlavorChart, HourlyChart, METHOD_LABEL, PaymentChart, pct, TopProductsChart } from "./resumen-charts";
+import { FlavorChart, HeatmapChart, HourlyChart, METHOD_LABEL, PaymentChart, pct, TopProductsChart, WeekdayCompare } from "./resumen-charts";
 
 const dateFmt = new Intl.DateTimeFormat("es-EC", { timeZone: "America/Guayaquil", day: "numeric", month: "short", year: "numeric" });
 const timeFmt = new Intl.DateTimeFormat("es-EC", { timeZone: "America/Guayaquil", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+
+const weekdayFmt = new Intl.DateTimeFormat("es-EC", { timeZone: "America/Guayaquil", weekday: "long" });
 
 const card = "vp-rise rounded-[1.4rem] border border-line bg-surface p-5 shadow-1";
 const linkCls = "font-semibold text-primary-text underline";
@@ -129,10 +131,16 @@ async function Dashboard({ preset, nowMs }: { preset: Preset; nowMs: number }) {
   const range = presetRange(preset, nowMs);
   let d;
   let reorderCount = 0;
+  let heatmap: Awaited<ReturnType<typeof getSalesHeatmap>> | null = null;
+  let compare: Awaited<ReturnType<typeof getWeekdayComparison>> | null = null;
   try {
     d = await getDashboard({ db, now: () => nowMs }, range);
-    // Aviso opcional: si la sugerencia falla, el resumen sigue sin él.
-    reorderCount = await getReorderSuggestions({ db }, nowMs).then((r) => r.length, () => 0);
+    // Aviso opcional y gráficos independientes del periodo: si fallan, el resumen sigue sin ellos.
+    [reorderCount, heatmap, compare] = await Promise.all([
+      getReorderSuggestions({ db }, nowMs).then((r) => r.length, () => 0),
+      getSalesHeatmap({ db }, nowMs).catch(() => null),
+      getWeekdayComparison({ db }, nowMs).catch(() => null),
+    ]);
   } catch (e) {
     console.error("resumen falló", e);
     return <ErrorState title="No pudimos cargar el resumen" description="Pulsa Actualizar o inténtalo de nuevo en unos segundos." />;
@@ -159,6 +167,12 @@ async function Dashboard({ preset, nowMs }: { preset: Preset; nowMs: number }) {
           </p>
         )}
       </div>
+
+      {compare && (
+        <Section title="Hoy vs. la semana pasada">
+          <WeekdayCompare data={compare} weekdayName={weekdayFmt.format(nowMs)} />
+        </Section>
+      )}
 
       {empty ? (
         <EmptyState
@@ -228,6 +242,12 @@ async function Dashboard({ preset, nowMs }: { preset: Preset; nowMs: number }) {
             )}
           </Section>
         </>
+      )}
+
+      {heatmap && (
+        <Section title="¿Cuándo se vende más? Últimos 14 días">
+          <HeatmapChart data={heatmap} />
+        </Section>
       )}
 
       <div className="grid gap-4 lg:grid-cols-2">

@@ -291,5 +291,102 @@ export async function getDashboard(deps: Deps, range: DateRange): Promise<Dashbo
   };
 }
 
+// ───────────── Mapa de calor día × hora y comparativo semanal ─────────────
+
+/** Horas del mapa de calor (hora de Guayaquil, apertura habitual de la heladería). */
+export const HEATMAP_HOURS: readonly number[] = Array.from({ length: 11 }, (_, i) => 9 + i); // 9..19
+export const HEATMAP_DAYS = 14;
+/** 0 = lunes … 6 = domingo. */
+export const WEEKDAY_LABEL = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"] as const;
+
+export type HeatCell = { weekday: number; hour: number; count: number; totalCents: number };
+export type SalesHeatmap = {
+  range: DateRange;
+  hours: readonly number[];
+  /** 7 filas (lunes a domingo) × HEATMAP_HOURS columnas. */
+  rows: { weekday: number; label: string; cells: HeatCell[] }[];
+  /** Mayor número de ventas en una celda (0 si no hubo ventas en el horario). */
+  maxCount: number;
+  /** Ventas completadas del rango fuera de 9:00–19:59 (no se dibujan, se mencionan). */
+  outsideCount: number;
+  totalCount: number;
+};
+
+/**
+ * Ventas completadas de los últimos `HEATMAP_DAYS` días de Guayaquil (hoy incluido) agrupadas por
+ * día de la semana y hora local. Días desde la época en hora local: (ms - 5 h) / 86 400 000; el
+ * 1-1-1970 fue jueves, así que lunes = 0 es (días + 3) % 7.
+ */
+export async function getSalesHeatmap(deps: Deps, nowMs: number): Promise<SalesHeatmap> {
+  const today = dayRangeGuayaquil(nowMs);
+  const range = { from: today.from - (HEATMAP_DAYS - 1) * DAY_MS, to: today.to };
+  const local = sql`(${sales.createdAt} - ${sql.raw(String(GUAYAQUIL_OFFSET_MS))})`;
+  const weekday = sql<number>`((${local} / ${sql.raw(String(DAY_MS))}) + 3) % 7`;
+  const hour = sql<number>`(${local} / 3600000) % 24`;
+  const rows = await deps.db
+    .select({ weekday, hour, count: sql<number>`count(*)`, total: sql<number>`coalesce(sum(${sales.totalCents}), 0)` })
+    .from(sales)
+    .where(and(eq(sales.status, "completada"), gte(sales.createdAt, range.from), lt(sales.createdAt, range.to)))
+    .groupBy(weekday, hour);
+
+  const key = (w: number, h: number) => `${w}:${h}`;
+  const found = new Map(rows.map((r) => [key(num(r.weekday), num(r.hour)), r]));
+  let maxCount = 0;
+  let inside = 0;
+  const out = WEEKDAY_LABEL.map((label, w) => ({
+    weekday: w,
+    label,
+    cells: HEATMAP_HOURS.map((h) => {
+      const r = found.get(key(w, h));
+      const cell = { weekday: w, hour: h, count: num(r?.count), totalCents: num(r?.total) };
+      maxCount = Math.max(maxCount, cell.count);
+      inside += cell.count;
+      return cell;
+    }),
+  }));
+  const totalCount = rows.reduce((a, r) => a + num(r.count), 0);
+  return { range, hours: HEATMAP_HOURS, rows: out, maxCount, outsideCount: totalCount - inside, totalCount };
+}
+
+export type PeriodFigures = { count: number; totalCents: number; avgTicketCents: number };
+export type WeekdayComparison = {
+  /** Hoy desde las 00:00 hasta `nowMs`. */
+  today: PeriodFigures & DateRange;
+  /** El mismo día de la semana pasada, de 00:00 a la misma hora (comparación justa a mitad del día). */
+  lastWeek: PeriodFigures & DateRange;
+};
+
+async function figures(db: Db, range: DateRange): Promise<PeriodFigures> {
+  const [r] = await db
+    .select({ count: sql<number>`count(*)`, total: sql<number>`coalesce(sum(${sales.totalCents}), 0)` })
+    .from(sales)
+    .where(and(eq(sales.status, "completada"), gte(sales.createdAt, range.from), lt(sales.createdAt, range.to)));
+  const count = num(r?.count);
+  const totalCents = num(r?.total);
+  return { count, totalCents, avgTicketCents: count > 0 ? Math.round(totalCents / count) : 0 };
+}
+
+/** "Hoy vs. mismo día de la semana pasada", ambos cortados a la misma hora local. Sin anuladas. */
+export async function getWeekdayComparison(deps: Deps, nowMs: number): Promise<WeekdayComparison> {
+  const start = dayRangeGuayaquil(nowMs).from;
+  const todayRange = { from: start, to: nowMs + 1 };
+  const lastRange = { from: start - 7 * DAY_MS, to: nowMs + 1 - 7 * DAY_MS };
+  const [today, lastWeek] = await Promise.all([figures(deps.db, todayRange), figures(deps.db, lastRange)]);
+  return { today: { ...today, ...todayRange }, lastWeek: { ...lastWeek, ...lastRange } };
+}
+
+export type Variation = { dir: "up" | "down" | "same"; pct: number | null };
+
+/**
+ * Variación de `current` respecto a `previous` en % (1 decimal, half-up sobre el valor absoluto).
+ * Sin base (previous = 0): `pct` null; sube si hay algo hoy, igual si ambos son 0.
+ */
+export function variation(current: number, previous: number): Variation {
+  if (previous === 0) return { dir: current > 0 ? "up" : "same", pct: null };
+  const diff = current - previous;
+  const pct = Math.round((Math.abs(diff) * 1000) / previous) / 10;
+  return { dir: diff > 0 ? "up" : diff < 0 ? "down" : "same", pct: diff < 0 ? -pct : pct };
+}
+
 /** Instante actual (envoltorio para páginas: evita llamar a Date.now() directamente en el render). */
 export const currentTimeMs = () => Date.now();

@@ -1,5 +1,5 @@
 import { formatCents } from "@/components/ui/format";
-import type { DashboardData, PaymentMethod } from "@/lib/services/dashboard";
+import { variation, type DashboardData, type PaymentMethod, type SalesHeatmap, type WeekdayComparison } from "@/lib/services/dashboard";
 
 export const METHOD_LABEL: Record<PaymentMethod, string> = {
   efectivo: "Efectivo",
@@ -200,5 +200,153 @@ export function HourlyChart({ rows }: { rows: DashboardData["byHour"] }) {
       </table>
       <figcaption className="mt-1 text-xs text-muted">Eje: hora del día (Guayaquil). Altura: total vendido.</figcaption>
     </figure>
+  );
+}
+
+// ───────────── Mapa de calor día × hora (últimos 14 días) ─────────────
+
+/** Escala secuencial de marca: 0 = superficie; 1..4 = rojo del Vibe Pack mezclado con la superficie. */
+const HEAT_STEPS = [
+  "var(--surface-2)",
+  "color-mix(in srgb, var(--brand-1) 28%, var(--surface))",
+  "color-mix(in srgb, var(--brand-1) 52%, var(--surface))",
+  "color-mix(in srgb, var(--brand-1) 76%, var(--surface))",
+  "var(--brand-1)",
+];
+export function heatLevel(count: number, max: number): number {
+  if (count <= 0 || max <= 0) return 0;
+  return Math.min(4, Math.max(1, Math.ceil((count / max) * 4)));
+}
+const DAY_SHORT = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+const ventas = (n: number) => `${n} ${n === 1 ? "venta" : "ventas"}`;
+
+export function HeatmapChart({ data }: { data: SalesHeatmap }) {
+  const cells = data.rows.flatMap((r) => r.cells.map((c) => ({ ...c, label: r.label })));
+  const peak = cells.reduce<(typeof cells)[number] | null>((p, c) => (c.count > 0 && (!p || c.count > p.count || (c.count === p.count && c.totalCents > p.totalCents)) ? c : p), null);
+  const byDay = data.rows.map((r) => ({ label: r.label, count: r.cells.reduce((a, c) => a + c.count, 0) }));
+  const bestDay = byDay.reduce((p, d) => (d.count > p.count ? d : p), byDay[0]!);
+  const summary = peak
+    ? `Mapa de calor de ventas de los últimos 14 días por día de la semana y hora (9:00 a 19:59). Franja más fuerte: ${peak.label} a las ${hourLabel(peak.hour)} con ${ventas(peak.count)}. Día con más ventas: ${bestDay.label} con ${ventas(bestDay.count)}. Detalle en la tabla siguiente.`
+    : "Mapa de calor de ventas de los últimos 14 días: sin ventas entre 9:00 y 19:59.";
+  return (
+    <figure>
+      <div role="img" aria-label={summary} className="overflow-x-auto">
+        <div className="grid min-w-[17rem] grid-cols-[2.6rem_repeat(11,minmax(0,1fr))] gap-[3px] text-xs tabular-nums">
+          <span />
+          {data.hours.map((h) => (
+            <span key={h} aria-hidden className="pb-0.5 text-center text-muted">
+              {h % 2 === 1 ? h : ""}
+            </span>
+          ))}
+          {data.rows.map((r) => (
+            <div key={r.weekday} className="contents">
+              <span aria-hidden className="flex items-center font-semibold text-muted">
+                {DAY_SHORT[r.weekday]}
+              </span>
+              {r.cells.map((c) => {
+                const lvl = heatLevel(c.count, data.maxCount);
+                const isPeak = peak !== null && c.weekday === peak.weekday && c.hour === peak.hour;
+                return (
+                  <span
+                    key={c.hour}
+                    title={`${r.label} ${hourLabel(c.hour)}: ${ventas(c.count)} · ${formatCents(c.totalCents)}`}
+                    className={`vp-heat aspect-square min-h-5 rounded-[0.3rem] ${lvl === 0 ? "border border-line" : ""} ${isPeak ? "outline-2 outline-offset-1 outline-ink" : ""}`}
+                    style={{ background: HEAT_STEPS[lvl], ["--i" as string]: r.weekday + c.hour - 9 }}
+                  />
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      </div>
+      <div aria-hidden className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+        <span className="inline-flex items-center gap-1.5">
+          Menos
+          {HEAT_STEPS.map((bg, i) => (
+            <span key={i} className={`size-3.5 rounded-[0.25rem] ${i === 0 ? "border border-line" : ""}`} style={{ background: bg }} />
+          ))}
+          Más
+        </span>
+        <span>Columnas: hora (9 a 19 h). Recuadro: franja más fuerte.</span>
+      </div>
+      {data.outsideCount > 0 && (
+        <p className="mt-2 text-xs text-muted">{ventas(data.outsideCount)} fuera de 9:00–19:59 no se dibujan.</p>
+      )}
+      {/* Contenedor sr-only (no la tabla): una tabla ancha ignora el ancho de 1 px y desborda en celular. */}
+      <div className="sr-only">
+      <table>
+        <caption>Ventas por día de la semana y hora, últimos 14 días (hora de Guayaquil)</caption>
+        <thead>
+          <tr>
+            <th scope="col">Día</th>
+            {data.hours.map((h) => (
+              <th key={h} scope="col">
+                {hourLabel(h)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {data.rows.map((r) => (
+            <tr key={r.weekday}>
+              <th scope="row">{r.label}</th>
+              {r.cells.map((c) => (
+                <td key={c.hour}>{c.count}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      </div>
+    </figure>
+  );
+}
+
+// ───────────── Hoy vs. mismo día de la semana pasada ─────────────
+
+const pctFmt = new Intl.NumberFormat("es-EC", { maximumFractionDigits: 1 });
+
+function Delta({ current, previous }: { current: number; previous: number }) {
+  const v = variation(current, previous);
+  const tone = v.dir === "up" ? "bg-success-bg text-success" : v.dir === "down" ? "bg-error-bg text-error" : "bg-surface-2 text-muted";
+  const arrow = v.dir === "up" ? "↑" : v.dir === "down" ? "↓" : "→";
+  const text =
+    v.pct === null ? (v.dir === "up" ? "nuevo" : "sin cambio") : v.dir === "same" ? "igual" : `${pctFmt.format(Math.abs(v.pct))} %`;
+  const sr = v.pct === null ? (v.dir === "up" ? "sin ventas la semana pasada para comparar" : "sin cambio") : v.dir === "same" ? "sin cambio" : `${v.dir === "up" ? "subió" : "bajó"} ${pctFmt.format(Math.abs(v.pct))} %`;
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-pill px-2.5 py-0.5 text-sm font-bold ${tone}`}>
+      <span aria-hidden>{arrow}</span>
+      <span aria-hidden>{text}</span>
+      <span className="sr-only">{sr}</span>
+    </span>
+  );
+}
+
+export function WeekdayCompare({ data, weekdayName }: { data: WeekdayComparison; weekdayName: string }) {
+  const items = [
+    { label: "Ventas", cur: data.today.count, prev: data.lastWeek.count, fmt: (n: number) => String(n) },
+    { label: "Ingresos", cur: data.today.totalCents, prev: data.lastWeek.totalCents, fmt: formatCents },
+    { label: "Ticket medio", cur: data.today.avgTicketCents, prev: data.lastWeek.avgTicketCents, fmt: formatCents },
+  ];
+  return (
+    <div>
+      <p className="mb-3 text-sm text-muted">
+        Hoy hasta ahora frente al {weekdayName.toLowerCase()} pasado hasta la misma hora.
+      </p>
+      <dl className="grid gap-3 sm:grid-cols-3">
+        {items.map((it) => (
+          <div key={it.label} className="rounded-[1.1rem] bg-surface-2 p-3.5">
+            <dt className="text-sm font-semibold text-muted">{it.label}</dt>
+            <dd className="mt-1 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+              <span className="font-display text-2xl font-bold tabular-nums">{it.fmt(it.cur)}</span>
+              <Delta current={it.cur} previous={it.prev} />
+              <span className="w-full text-sm text-muted tabular-nums">
+                Semana pasada: {it.fmt(it.prev)}
+              </span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
