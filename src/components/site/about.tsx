@@ -69,7 +69,7 @@ export async function About() {
           </dl>
           {s.loyaltyEnabled && (
             <p className="mt-6 inline-flex max-w-full items-center gap-3 rounded-[1.25rem] bg-accent px-5 py-3 text-on-accent">
-              <span aria-hidden className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-plate font-display text-lg font-extrabold text-ink">
+              <span aria-hidden className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-plate font-display text-lg font-extrabold text-cocoa">
                 {s.loyaltyEvery}
               </span>
               <span className="min-w-0 font-semibold">
