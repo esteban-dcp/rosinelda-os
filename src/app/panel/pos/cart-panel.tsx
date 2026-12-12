@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { EmptyArt } from "@/components/brand/empty-art";
 import { ProductVisual } from "@/components/product-visual";
 import { AnimatedNumber } from "@/components/ui/animated-number";
@@ -20,7 +20,7 @@ function ivaLabel(ivaBps: number): string {
 }
 
 const stepBtn =
-  "press inline-flex size-11 items-center justify-center rounded-full text-ink hover:bg-surface focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-35";
+  "press inline-flex size-11 items-center justify-center rounded-full text-ink hover:bg-surface focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50";
 
 export interface CartVisual {
   imageUrl: string | null;
@@ -71,6 +71,9 @@ export function CartPanel({
   onPay: () => void;
 }) {
   const lineById = new Map(totals?.lines.map((l) => [l.productId, l]));
+  const hintId = useId();
+  // Por qué no se puede cobrar todavía (el botón deshabilitado sigue legible y lo explica).
+  const payHint = cart.length === 0 || !totals ? "Agrega un producto para cobrar." : discountError !== null ? "Corrige el descuento para cobrar." : null;
   return (
     <div className="flex flex-col gap-4">
       <button
@@ -199,14 +202,27 @@ export function CartPanel({
       </dl>
       <p className="-mt-2 text-xs text-muted">Vista previa: el total final lo confirma el servidor al cobrar.</p>
 
-      <div className="flex flex-col gap-2">
-        <Button size="lg" disabled={cart.length === 0 || !totals || discountError !== null} onClick={onPay} className="vp-sheen min-h-16 text-xl">
-          Cobrar {totals ? formatCents(totals.totalCents) : ""}
+      {/* Pegado al borde inferior de la hoja/columna: "Cobrar" siempre a mano aunque el pedido sea largo.
+          -bottom-4 + pb-4 cubre el relleno inferior del contenedor (nada asoma por debajo). */}
+      <div className="sticky -bottom-4 z-10 -mx-2 flex flex-col gap-2 bg-surface px-2 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-2 shadow-[0_-14px_16px_-14px_color-mix(in_srgb,var(--rosi-cafe)_40%,transparent)]">
+        <Button
+          size="lg"
+          disabled={payHint !== null}
+          aria-describedby={payHint ? hintId : undefined}
+          onClick={onPay}
+          className="vp-sheen min-h-16 text-xl"
+        >
+          {payHint ? "Cobrar" : `Cobrar ${formatCents(totals!.totalCents)}`}
         </Button>
-        <Button variant="ghost" disabled={cart.length === 0} onClick={onClear}>
-          Vaciar pedido
-        </Button>
+        {payHint && (
+          <p id={hintId} className="-mt-1 text-center text-sm font-semibold text-muted">
+            {payHint}
+          </p>
+        )}
       </div>
+      <Button variant="ghost" className="-mt-4" disabled={cart.length === 0} onClick={onClear}>
+        Vaciar pedido
+      </Button>
     </div>
   );
 }

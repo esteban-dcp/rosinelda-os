@@ -20,7 +20,7 @@ export async function About() {
     ["Ingredientes", "100% naturales"],
   ];
   return (
-    <section id="nosotros" aria-labelledby="titulo-nosotros" className="relative mx-auto max-w-6xl px-4 pb-16 pt-28 md:pb-24 md:pt-36">
+    <section id="nosotros" aria-labelledby="titulo-nosotros" className="relative mx-auto max-w-6xl overflow-x-clip px-4 pb-16 pt-28 md:pb-24 md:pt-36">
       <div className="grid items-center gap-12 md:grid-cols-[5fr_6fr] md:gap-16">
         {art && (
           <Reveal className="relative mx-auto w-full max-w-sm md:max-w-none">

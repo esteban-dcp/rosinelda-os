@@ -164,6 +164,15 @@ dialog.vp-dialog[open]::backdrop {
   animation-delay: calc(var(--i, 0) * 18ms);
 }
 
+/* ---------- Celdas del mapa de calor: aparecen en diagonal (una vez) ---------- */
+@keyframes vp-heat-in {
+  from { opacity: 0; transform: scale(0.6); }
+}
+.vp-heat {
+  animation: vp-heat-in var(--dur-3) var(--e-out) both;
+  animation-delay: calc(var(--i, 0) * 22ms);
+}
+
 /* ---------- Entrada del titular: palabra por palabra (una sola vez) ---------- */
 @keyframes vp-word {
   from { opacity: 0; transform: translateY(0.35em) rotate(2deg); }
@@ -353,7 +362,8 @@ div.vp-word.flex { display: flex; }
   .vp-rise,
   .vp-digit-in,
   .vp-grow-x,
-  .vp-grow-y {
+  .vp-grow-y,
+  .vp-heat {
     animation: none !important;
   }
   ::view-transition-old(*),

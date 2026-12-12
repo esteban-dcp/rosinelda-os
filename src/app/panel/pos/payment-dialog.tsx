@@ -132,6 +132,7 @@ function Body({
         <Result
           result={phase.result}
           onRetry={() => setPhase({ name: "form" })}
+          onResubmit={() => void submit()}
           onClose={onClose}
         />
       </div>
@@ -141,14 +142,12 @@ function Body({
   if (phase.name === "neterr") {
     return (
       <div ref={focusRef} tabIndex={-1} className="flex flex-col gap-3 outline-none">
-        <ErrorState
-          title="No se pudo conectar"
-          description="No sabemos si el cobro se registró. Puede reintentar con seguridad: la venta no se duplica y, si ya se había cobrado, se mostrará la misma factura."
-          onRetry={() => void submit()}
+        <RetryPanel
+          title="Se cortó la conexión"
+          description="No sabemos si el cobro llegó al servidor. Reintentar es seguro: usa la misma clave de cobro, así que la venta no se duplica y, si ya se había registrado, verá la misma factura."
+          onResubmit={() => void submit()}
+          onBack={() => setPhase({ name: "form" })}
         />
-        <Button variant="secondary" onClick={() => setPhase({ name: "form" })}>
-          Volver al cobro
-        </Button>
       </div>
     );
   }
@@ -199,12 +198,13 @@ function Body({
 
       <fieldset className="flex flex-col gap-2" disabled={busy}>
         <legend className="mb-1 text-sm font-semibold">Método de pago</legend>
-        <div className="grid grid-cols-3 gap-2">
+        {/* En celulares angostos "Transferencia" recibe más ancho para no salirse de su tarjeta. */}
+        <div className="grid grid-cols-[1fr_1fr_1.3fr] gap-1.5 sm:grid-cols-3 sm:gap-2">
           {METHODS.map((m) => (
             <label
               key={m.id}
               className={cn(
-                "press group relative flex min-h-22 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-[1.1rem] border-2 border-line bg-surface p-2 text-center font-semibold hover:border-line-strong has-checked:border-primary has-checked:bg-primary has-checked:text-on-primary has-checked:shadow-2 has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus",
+                "press group relative flex min-h-22 min-w-0 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-[1.1rem] border-2 border-line bg-surface px-1 py-2 text-center text-[0.95rem] font-semibold sm:p-2 sm:text-base hover:border-line-strong has-checked:border-primary has-checked:bg-primary has-checked:text-on-primary has-checked:shadow-2 has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus",
               )}
             >
               <input
@@ -319,7 +319,7 @@ function Body({
         </div>
       )}
 
-      <Button type="submit" size="lg" loading={busy} disabled={!valid} className="vp-sheen min-h-16 text-xl">
+      <Button type="submit" size="lg" loading={busy} disabled={!valid} className="vp-sheen min-h-16 whitespace-normal text-balance text-xl leading-tight max-sm:text-lg">
         {method === "transferencia" && !confirmed ? "Registrar transferencia pendiente" : `Cobrar ${formatCents(total)}`}
       </Button>
       <Button variant="ghost" onClick={onClose} disabled={busy}>
@@ -329,7 +329,39 @@ function Body({
   );
 }
 
-function Result({ result, onRetry, onClose }: { result: CheckoutResult; onRetry: () => void; onClose: () => void }) {
+/** Fallo de red o del servidor: el pedido se conserva y "Reintentar" reenvía el MISMO cobro (misma clave). */
+function RetryPanel({ title, description, onResubmit, onBack }: { title: string; description: string; onResubmit: () => void; onBack: () => void }) {
+  return (
+    <>
+      <div role="alert" className="vp-shake flex flex-col gap-1 rounded-[1.25rem] bg-error-bg p-4 text-error">
+        <p className="font-display text-2xl font-bold">{title}</p>
+        <p>{description}</p>
+      </div>
+      <p className="rounded-[1.1rem] bg-surface-2 p-3 text-sm">
+        <strong>El pedido se conserva</strong> con sus productos, cliente y descuentos.
+      </p>
+      <Button size="lg" onClick={onResubmit} className="min-h-16 text-xl">
+        Reintentar el cobro
+      </Button>
+      <Button variant="ghost" onClick={onBack}>
+        Volver al cobro
+      </Button>
+    </>
+  );
+}
+
+function Result({
+  result,
+  onRetry,
+  onResubmit,
+  onClose,
+}: {
+  result: CheckoutResult;
+  onRetry: () => void;
+  /** Reenvía el mismo cobro con la misma clave de idempotencia. */
+  onResubmit: () => void;
+  onClose: () => void;
+}) {
   if (result.ok) {
     return (
       <>
@@ -450,12 +482,12 @@ function Result({ result, onRetry, onClose }: { result: CheckoutResult; onRetry:
       );
     default:
       return (
-        <>
-          <ErrorState title="No se pudo cobrar" description={result.message} onRetry={onRetry} />
-          <Button variant="ghost" onClick={onClose}>
-            Volver al pedido
-          </Button>
-        </>
+        <RetryPanel
+          title="No se pudo cobrar"
+          description={`${result.message} Reintentar es seguro: usa la misma clave de cobro y la venta no se duplica.`}
+          onResubmit={onResubmit}
+          onBack={onRetry}
+        />
       );
   }
 }

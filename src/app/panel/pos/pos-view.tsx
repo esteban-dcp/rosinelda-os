@@ -9,7 +9,7 @@ import { EmptyState } from "@/components/ui/feedback";
 import { formatCents } from "@/components/ui/format";
 import { AnimatedNumber } from "@/components/ui/animated-number";
 import { flyTo } from "@/components/ui/celebrate";
-import { BagIcon, ConeIcon, SearchIcon } from "@/components/ui/icons";
+import { BagIcon, ConeIcon, PlusIcon, SearchIcon } from "@/components/ui/icons";
 import { INDICATOR_BASE, useSlidingIndicator } from "@/components/ui/use-sliding-indicator";
 import { ProductVisual } from "@/components/product-visual";
 import { productVisual } from "@/components/product-visual-data";
@@ -21,6 +21,7 @@ import type { PosCatalog, PosProduct } from "@/lib/services/pos-catalog";
 import {
   addToCart,
   cartCount,
+  maxQtyFor,
   changeQty,
   checkoutSignature,
   filterProducts,
@@ -44,7 +45,7 @@ import type { CustomerView, LoyaltyResult } from "./types";
 
 const ALL = "todas";
 
-export function PosView({ catalog, role }: { catalog: PosCatalog; role: Role }) {
+export function PosView({ catalog, role, dayFlavorId = null }: { catalog: PosCatalog; role: Role; dayFlavorId?: string | null }) {
   const router = useRouter();
   const [cart, setCart] = useState<Cart>([]);
   const [categoryId, setCategoryId] = useState(ALL);
@@ -178,6 +179,8 @@ export function PosView({ catalog, role }: { catalog: PosCatalog; role: Role }) 
         : { kind: "error", message: loyaltyFetched.result.message }
       : { kind: "loading" };
   const qtyInCart = useMemo(() => new Map(cart.map((i) => [i.productId, i.qty])), [cart]);
+  // "Helado del día": solo si el sabor sigue activo en el catálogo (si no, no se muestra nada).
+  const dayFlavor = dayFlavorId ? (productById.get(dayFlavorId) ?? null) : null;
   const count = cartCount(cart);
 
   const visible = useMemo(() => {
@@ -323,7 +326,7 @@ export function PosView({ catalog, role }: { catalog: PosCatalog; role: Role }) 
                 onChange={(e) => setQuery(e.target.value)}
                 className="min-h-12 w-full rounded-pill border border-line-strong bg-surface pl-11 pr-12 text-base text-ink shadow-1 placeholder:text-muted focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-focus"
               />
-              <kbd aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded-md border border-line bg-surface-2 px-2 py-0.5 font-sans text-sm text-muted">
+              <kbd aria-hidden className="pointer-events-none absolute [@media(hover:none)]:hidden right-3 top-1/2 -translate-y-1/2 rounded-md border border-line bg-surface-2 px-2 py-0.5 font-sans text-sm text-muted">
                 /
               </kbd>
             </div>
@@ -363,6 +366,14 @@ export function PosView({ catalog, role }: { catalog: PosCatalog; role: Role }) 
             />
           </div>
 
+          {dayFlavor && (
+            <DayFlavorCard
+              product={dayFlavor}
+              inCart={qtyInCart.get(dayFlavor.id) ?? 0}
+              onAdd={(el) => add(dayFlavor, el)}
+            />
+          )}
+
           {notice && (
             <p role="status" className="rounded-md bg-warning-bg p-3 font-semibold text-warning">
               {notice}
@@ -388,7 +399,7 @@ export function PosView({ catalog, role }: { catalog: PosCatalog; role: Role }) 
               }
             />
           ) : (
-            <ProductGrid products={visible} qtyInCart={qtyInCart} kindOf={(p) => kindById.get(p.id)} onAdd={add} />
+            <ProductGrid products={visible} qtyInCart={qtyInCart} kindOf={(p) => kindById.get(p.id)} onAdd={add} featuredId={dayFlavor?.id ?? null} />
           )}
         </section>
 
@@ -405,7 +416,7 @@ export function PosView({ catalog, role }: { catalog: PosCatalog; role: Role }) 
       </div>
 
       {/* Celular/tablet vertical: barra inferior que abre el pedido como hoja. */}
-      <div className="fixed inset-x-0 bottom-[3.6rem] z-30 px-3 pb-2 md:bottom-0 md:left-64 md:pb-3 lg:hidden">
+      <div className="fixed inset-x-0 bottom-[calc(3.85rem+env(safe-area-inset-bottom))] z-30 pb-2 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] md:bottom-0 md:left-64 md:pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:hidden">
         <Button size="lg" className="w-full justify-between rounded-pill pl-2 shadow-lift" onClick={() => setSheetOpen(true)}>
           <span className="flex items-center gap-3">
             <CartBadge count={count} bump={bump} inverted />
@@ -497,6 +508,37 @@ export function PosView({ catalog, role }: { catalog: PosCatalog; role: Role }) 
         </div>
       </Dialog>
     </>
+  );
+}
+
+/** Tarjeta fija del "Helado del día" (sabor activo más vendido en 7 días): agrega 1 bola de un toque. */
+function DayFlavorCard({ product, inCart, onAdd }: { product: PosProduct; inCart: number; onAdd: (from: HTMLElement) => void }) {
+  const atMax = inCart >= maxQtyFor(product);
+  return (
+    <div className="vp-rise flex items-center gap-3 rounded-[1.4rem] border-2 border-brand-3 bg-surface p-2 pr-2.5 shadow-1 sm:gap-4 sm:p-2.5">
+      <span className="relative size-14 shrink-0 overflow-hidden rounded-full bg-brand-3-soft sm:size-16">
+        <ProductVisual name={product.name} categoryKind="sabor" className="size-full" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="w-fit rounded-pill bg-accent px-2 py-0.5 text-xs font-bold uppercase tracking-[0.1em] text-on-accent">Helado del día</p>
+        <p className="line-clamp-2 font-display text-lg font-bold leading-tight sm:text-xl">{product.name}</p>
+        <p className="text-sm text-muted">
+          <span className="font-bold text-primary-text" data-num>
+            {formatCents(product.priceCents)}
+          </span>{" "}
+          / bola<span className="max-sm:hidden"> · el más pedido de la semana</span>
+        </p>
+      </div>
+      <Button
+        className="shrink-0 rounded-pill px-3.5 sm:px-5"
+        disabled={atMax}
+        onClick={(e) => onAdd(e.currentTarget)}
+        icon={<PlusIcon width={20} height={20} />}
+        aria-label={`Agregar 1 bola de ${product.name}, helado del día`}
+      >
+        Agregar
+      </Button>
+    </div>
   );
 }
 

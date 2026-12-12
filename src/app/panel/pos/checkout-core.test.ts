@@ -94,6 +94,31 @@ describe("runCheckout", () => {
     expect(await count("stock_movements")).toBe(2);
   });
 
+  it("E15: un fallo del servidor a mitad del cobro no deja nada; 'Reintentar' con la MISMA clave vende una sola vez", async () => {
+    const body = { lines, payment: { method: "efectivo", receivedCents: 1000 }, idempotencyKey: "pos-retry-00000001" };
+    const stockBefore = (await db.select().from(supplies)).map((s) => [s.id, s.stockQty]);
+    // El reloj falla dentro de la transacción (simula una caída de la BD/servidor durante la escritura).
+    let calls = 0;
+    const flaky = { db, now: () => (++calls === 1 ? (() => { throw new Error("conexión perdida"); })() : 1_700_000_000_000) };
+    const failed = await runCheckout(flaky, CASHIER, body);
+    expect(failed).toMatchObject({ ok: false, kind: "error" });
+    expect(await count("sales")).toBe(0);
+    expect(await count("payment_attempts")).toBe(0);
+    expect(await count("stock_movements")).toBe(0);
+    expect((await db.select().from(supplies)).map((s) => [s.id, s.stockQty])).toEqual(stockBefore);
+
+    // El diálogo conserva el carrito y reenvía exactamente el mismo cuerpo (misma clave).
+    const retry = await runCheckout(flaky, CASHIER, body);
+    const again = await runCheckout(flaky, CASHIER, body); // doble toque o respuesta perdida
+    if (!retry.ok || !again.ok) throw new Error("el reintento debía aprobarse");
+    expect(retry.replayed).toBe(false);
+    expect(again.replayed).toBe(true);
+    expect(again.invoiceId).toBe(retry.invoiceId);
+    expect(await count("sales")).toBe(1);
+    expect(await count("invoices")).toBe(1);
+    expect(await count("stock_movements")).toBe(2);
+  });
+
   it("idempotencia: misma clave con otro carrito es error de validación; clave mal formada se rechaza", async () => {
     const key = "pos-key-0000000002";
     await runCheckout(deps(), CASHIER, { lines, payment: { method: "efectivo", receivedCents: 1000 }, idempotencyKey: key });

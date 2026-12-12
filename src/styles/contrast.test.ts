@@ -61,8 +61,10 @@ const UI_PAIRS: [string, string][] = [
   ['line-strong', 'surface'],
   ['focus-ring', 'surface'],
   ['focus-ring', 'surface-2'],
-  ['brand-1', 'surface'], // CTA rojo sobre la superficie
+  ['brand-1', 'surface'], // CTA rojo sobre la superficie; también la celda más intensa del mapa de calor (tarjeta bg-surface)
   ['primary-text', 'surface-2'],
+  // Botón sólido deshabilitado (button.tsx): borde punteado sobre crema; su texto es ink-muted sobre surface-2 (arriba).
+  ['line-strong', 'surface-2'],
 ];
 
 describe('Vibe Pack', () => {

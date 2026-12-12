@@ -44,15 +44,15 @@ export function LoyaltyCard({
   const identified = customer !== null && !(state.kind === "ok" && !state.status.accrues);
   if (!identified) {
     return (
-      <div className="flex items-center gap-3 rounded-[1.1rem] border-2 border-dashed border-line p-3">
+      <div className="flex flex-wrap items-center gap-3 rounded-[1.1rem] border-2 border-dashed border-line p-3">
         <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-brand-3-soft text-ink">
           <ConeIcon />
         </span>
-        <p className="min-w-0 flex-1 text-sm">
+        <p className="min-w-[13rem] flex-1 text-sm">
           <span className="block font-semibold">Identifica al cliente para acumular puntos</span>
           <span className="block text-muted">Cada {every} compras, un helado gratis. El Consumidor final no acumula.</span>
         </p>
-        <Button variant="secondary" className="shrink-0" onClick={onIdentify}>
+        <Button variant="secondary" className="ml-auto shrink-0" onClick={onIdentify}>
           Identificar
         </Button>
       </div>
