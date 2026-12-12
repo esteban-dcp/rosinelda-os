@@ -2,18 +2,26 @@
 
 Sistema de gestión (punto de venta, facturas, inventario, promociones) y sitio público para **La Rosinelda**, heladería de Ibarra (Ecuador). Proyecto para **VibeThon 2026** (IEEE Computer Society UTN SBC).
 
-- Producción: <https://rosinelda.siramong.qzz.io> (respaldo: <https://rosinelda-os-delta.vercel.app>)
+- Producción: <https://rosinelda.siramong.qzz.io>
 - Panel de gestión: `/login` → `/panel`
 - CI: [![CI](https://github.com/esteban-dcp/rosinelda-os/actions/workflows/ci.yml/badge.svg)](https://github.com/esteban-dcp/rosinelda-os/actions/workflows/ci.yml)
 
 <!-- SCREENSHOTS -->
 ## Capturas
 
-> Pendiente: completar con capturas reales (guardarlas en `docs/screenshots/` y enlazarlas aquí). No se incluyen imágenes inventadas.
+Tomadas de la URL de producción con el historial demo cargado (`pnpm db:seed-demo-sales`).
 
-| Sitio público | Punto de venta | Factura imprimible | Panel de resumen |
-|---|---|---|---|
-|  |  |  |  |
+| Sitio público (escritorio) | Sitio público (celular) | Carta con "Helado del día" |
+|---|---|---|
+| ![Sitio público en escritorio](docs/screenshots/sitio-escritorio.webp) | ![Sitio público en celular](docs/screenshots/sitio-movil.webp) | ![Carta del sitio](docs/screenshots/sitio-carta.webp) |
+
+| Punto de venta (escritorio) | Punto de venta (tablet) | Cocina |
+|---|---|---|
+| ![POS en escritorio](docs/screenshots/pos-escritorio.webp) | ![POS en tablet](docs/screenshots/pos-tablet.webp) | ![Pantalla de cocina](docs/screenshots/cocina.webp) |
+
+| Panel de resumen | Inventario con reposición sugerida | Factura con QR de demostración |
+|---|---|---|
+| ![Resumen](docs/screenshots/resumen.webp) | ![Inventario](docs/screenshots/inventario.webp) | ![Factura](docs/screenshots/factura.webp) |
 
 <!-- /SCREENSHOTS -->
 
@@ -64,7 +72,7 @@ La Rosinelda necesita dos cosas: **vender y controlar** (caja, facturas, insumos
 | Imágenes | Vercel Blob + sharp | Fotos de producto subidas y convertidas a WebP. |
 | Autenticación | Propia: `jose` (JWT firmado en cookie) + `scrypt` de Node | Sin dependencia externa; hash con sal por usuario y comparación en tiempo constante. |
 | Validación | zod 4 | Entradas de formularios y acciones. |
-| Pruebas | Vitest 5 | 484 pruebas (dominio, servicios sobre libSQL real, permisos, contraste, componentes). |
+| Pruebas | Vitest 5 | 755 pruebas (dominio, servicios sobre libSQL real, permisos, contraste, componentes). |
 | E2E | Playwright 1.65 | Suite versionada en `e2e/` (`pnpm e2e`) que recorre el checklist de la Fase 1 en un navegador real contra producción (ver sección 7). |
 | CI | GitHub Actions | `typecheck`, `lint`, `test` y `build` en cada push y PR. |
 
@@ -294,7 +302,7 @@ Datos útiles: tarjeta rechazada con últimos 4 dígitos `0000` (configurable en
 ### Pruebas automatizadas
 
 ```bash
-pnpm vitest run --pool=forks --maxWorkers=1   # 33 archivos, 484 pruebas
+pnpm vitest run --pool=forks --maxWorkers=1   # 53 archivos, 755 pruebas
 pnpm typecheck                                # next typegen && tsc --noEmit
 pnpm lint                                     # eslint
 pnpm build                                    # lo ejecuta también la CI
@@ -304,29 +312,25 @@ Accesibilidad: `npx playwright test e2e/a11y.spec.ts` recorre sitio y panel con 
 
 (`pnpm test` equivale a `vitest run`; con los flags indicados se limita la memoria.) Las pruebas de servicios corren contra una base libSQL real en archivo temporal, no contra mocks.
 
-| Archivo / carpeta | Pruebas | Qué cubre |
+| Grupo | Pruebas | Qué cubre |
 |---|--:|---|
-| `src/lib/domain/*.test.ts` | 156 | Dinero, totales con promociones e IVA (half-up), pagos simulados, número de factura |
-| `src/lib/services/sales.test.ts` | 24 | Venta atómica, stock, validaciones, anulación y concurrencia |
-| `src/lib/services/sales-idempotency.test.ts` | 11 | Reintentos con la misma clave (incluye 10 concurrentes) |
-| `src/lib/services/inventory.test.ts` | 19 | Ingresos, ajustes, ledger, recetas, concurrencia sin stock negativo |
-| `src/lib/services/promotions.test.ts` | 31 | Alcance, vigencia y reglas de promociones |
-| `src/lib/services/settings.test.ts` | 38 | Validación de ajustes, IVA, regla de tarjeta |
-| `src/lib/auth/*.test.ts` | 53 | Matriz de permisos, sesión firmada, login |
-| `src/app/panel/**/*.test.ts` | 56 | Carrito, cobro, anulación, catálogo y filtros de cada pantalla |
-| `src/styles/contrast.test.ts` | 34 | Contraste AA de la paleta (claro y oscuro) |
-| `src/components/**/*.test.ts` | 21 | Ilustración por sabor y horario de apertura del sitio |
-| Resto de `src/lib/services/*.test.ts` | 41 | Catálogo, clientes, resumen, imágenes, POS y sitio público |
+| `src/lib/domain/` | 205 | Dinero, totales con promociones, descuento manual, premio de fidelidad e IVA (half-up), pagos simulados, número de factura |
+| `src/lib/services/` | 299 | Venta atómica e idempotente, stock y anulación, concurrencia, inventario y reposición, promociones, ajustes, cocina, fidelidad (incluida la carrera de dos canjes), integridad (`db:verify`), historial demo, API pública, migraciones |
+| `src/lib/auth/` | 62 | Matriz de permisos admin/cajero, sesión firmada, login |
+| `src/app/**` | 109 | Carrito, cobro, constructor de helado, descuento, anulación, catálogo, ajustes, cocina, manifest y service worker, QR de la factura |
+| `src/styles/contrast.test.ts` | 53 | Contraste AA de la paleta oficial (claro y oscuro) |
+| `src/components/**` | 21 | Ilustración por sabor y horario de apertura del sitio |
+| `src/lib/pwa/` | 6 | Service worker real: solo cachea estáticos y `/offline`, nunca datos |
 
 #### Pruebas E2E (Playwright, contra producción)
 
 ```bash
 pnpm e2e                                          # https://rosinelda.siramong.qzz.io
-E2E_BASE_URL=https://rosinelda-os-delta.vercel.app pnpm e2e   # otro entorno
+E2E_BASE_URL=http://localhost:3000 pnpm e2e   # otro entorno
 PLAYWRIGHT_CHROMIUM_PATH=/ruta/a/chromium pnpm e2e            # navegador instalado a mano (opcional)
 ```
 
-`playwright.config.ts` y `e2e/produccion.spec.ts`: 11 casos en serie y con un solo worker, que usan el navegador como lo haría el jurado (roles y etiquetas accesibles, esperas por condiciones, sin pausas fijas). Los valores esperados se calculan del estado real (precios del POS, recetas y stock leídos de la interfaz; IVA del 15 % con un oráculo aparte, no con la función de la app):
+`playwright.config.ts`, `e2e/produccion.spec.ts` y `e2e/produccion2.spec.ts`: 30 casos en serie y con un solo worker, que usan el navegador como lo haría el jurado (roles y etiquetas accesibles, esperas por condiciones, sin pausas fijas). Los valores esperados se calculan del estado real (precios del POS, recetas y stock leídos de la interfaz; IVA del 15 % con un oráculo aparte, no con la función de la app):
 
 | Caso | Qué comprueba |
 |---|---|
@@ -341,6 +345,16 @@ PLAYWRIGHT_CHROMIUM_PATH=/ruta/a/chromium pnpm e2e            # navegador instal
 | i | El admin anula una factura con motivo y el stock se repone exactamente (comprobado numéricamente) |
 | j | El admin cambia un precio y se ve en el sitio público y en el POS; luego se revierte |
 | k | Los números de factura creados son distintos y consecutivos (los rechazos no consumen número) |
+| l | Armar helado: una línea de carrito por componente, promoción y total al centavo, stock bajado por receta |
+| m | Cocina: el pedido entra "en preparación", avanza de a un paso a listo y entregado, y el anulado no aparece |
+| p1–p3 | Descuento manual (% y monto): el cajero no pasa su tope, el motivo es obligatorio, la factura lo muestra; el administrador no tiene tope |
+| q | La factura trae el QR de demostración y el botón de ticket de 80 mm |
+| r | PWA: `manifest`, `sw.js` y `/offline` responden 200 |
+| s | API pública: `health`, menú y promociones con la forma esperada y precios en centavos enteros |
+| t1–t4 | Puntos: 10 compras de un cliente nuevo, el Consumidor final no acumula, canje con tope y totales al centavo, y anular la venta del canje libera el premio |
+| u | Inventario: un insumo bajo el mínimo muestra su reposición sugerida |
+| v | "Helado del día" del sitio coincide con el Resumen |
+| w | `pnpm db:verify` contra la base real termina con código 0 (10 reglas) |
 
 La suite **crea ventas reales**: ejecútela solo contra una base de demostración y restáurela después con `pnpm db:seed --reset` (el seed vuelve a poner las fotos del manifiesto y los ajustes).
 
