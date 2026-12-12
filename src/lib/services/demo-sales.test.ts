@@ -10,10 +10,12 @@ import { migrate } from "drizzle-orm/libsql/migrator";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDb, type Db } from "@/lib/db/client";
+import { initialStockAt } from "../../../scripts/backdate";
 import { countSales, DemoSalesError, generateDemoSales, type DemoSummary } from "../../../scripts/demo-sales";
 import { dayRangeGuayaquil, getDashboard } from "./dashboard";
 import { runIntegrityChecks } from "./integrity";
 import { getReorderSuggestions } from "./inventory";
+import { getPosCatalog } from "./pos-catalog";
 import { listKitchenOrders } from "./kitchen";
 import { getLoyaltyStatus } from "./loyalty";
 
@@ -36,7 +38,8 @@ beforeAll(async () => {
   await migrate(mig.db, { migrationsFolder: "./drizzle" });
   mig.client.close();
   // Catálogo real: el mismo seed que se usa en producción, contra la BD temporal (nunca la de .env.local).
-  execFileSync("node_modules/.bin/tsx", ["scripts/seed.ts"], {
+  // Stock inicial fechado 15 días atrás (respecto del mismo reloj que el generador): historial cronológico.
+  execFileSync("node_modules/.bin/tsx", ["scripts/seed.ts", "--backdate-days", "15", "--now-ms", String(NOW)], {
     env: { ...process.env, TURSO_DATABASE_URL: `file:${base}`, TURSO_AUTH_TOKEN: "" },
     stdio: "pipe",
   });
@@ -115,18 +118,48 @@ describe("historial demo de ventas", () => {
     expect(await getLoyaltyStatus({ db: a.db }, String(mateo.id))).toMatchObject({ purchases: 10, available: 1 });
   });
 
-  it("insumos bajo el mínimo, reposición sugerida y 3 pedidos en cocina", async () => {
-    const low = a.summary.lowSupplies.filter((s) => s.stockQty < s.minQty);
-    expect(low.length).toBeGreaterThanOrEqual(3);
+  it("insumos bajo el mínimo (Café, Fresas, Maracuyá), Palitos agotado, reposición sugerida y 3 pedidos en cocina", async () => {
+    const low = a.summary.lowSupplies.filter((s) => s.stockQty > 0 && s.stockQty < s.minQty);
+    expect(low.map((s) => s.name).sort()).toEqual(["Café", "Fresas", "Maracuyá"]);
+    expect(a.summary.lowSupplies.filter((s) => s.stockQty === 0).map((s) => s.name)).toEqual(["Palitos"]);
     const reorder = await getReorderSuggestions({ db: a.db }, NOW);
-    expect(reorder.length).toBeGreaterThanOrEqual(3);
-    for (const l of low) expect(reorder.map((r) => r.name)).toContain(l.name);
+    for (const l of a.summary.lowSupplies) expect(reorder.map((r) => r.name)).toContain(l.name);
 
     const board = await listKitchenOrders({ db: a.db, now: () => NOW });
     expect(board.enPreparacion).toHaveLength(2);
     expect(board.listas).toHaveLength(1);
     expect(a.summary.kitchen).toMatchObject({ en_preparacion: 2, lista: 1 });
     expect(a.summary.kitchen.entregada).toBe(a.summary.sales.completed - 3);
+  });
+
+  it("Palitos queda en 0 por un conteo físico real y 'Helados de palo' no se puede vender en el POS", async () => {
+    const [p] = await rows(a.db, `SELECT id, stock_qty FROM supplies WHERE name = 'Palitos'`);
+    expect(Number(p.stock_qty)).toBe(0);
+    const [adj] = await rows(
+      a.db,
+      `SELECT type, qty, note FROM stock_movements WHERE supply_id = '${p.id}' AND type = 'ajuste' AND note LIKE 'Conteo físico: se acabaron los palitos%'`,
+    );
+    expect(adj).toBeDefined();
+    expect(Number(adj.qty)).toBeLessThan(0);
+    const catalog = await getPosCatalog({ db: a.db, now: () => NOW });
+    const palo = catalog.categories.flatMap((c) => c.products).find((x) => x.name === "Helados de palo");
+    expect(palo?.sellableUnits).toBe(0);
+  });
+
+  it("--backdate-days: el Stock inicial es anterior al periodo y el historial de cada insumo es cronológico", async () => {
+    const periodStart = dayRangeGuayaquil(NOW - 13 * 86_400_000).from;
+    const [init] = await rows(a.db, `SELECT min(created_at) AS lo, max(created_at) AS hi, count(*) AS c FROM stock_movements WHERE note = 'Stock inicial'`);
+    expect(Number(init.c)).toBe(27);
+    expect(Number(init.hi)).toBe(Number(init.lo)); // un solo instante
+    expect(initialStockAt(NOW, 15)).toBe(Number(init.lo));
+    expect(Number(init.hi)).toBeLessThan(periodStart);
+    // Ningún otro movimiento precede al Stock inicial del mismo insumo.
+    const [early] = await rows(
+      a.db,
+      `SELECT count(*) AS c FROM stock_movements m
+       WHERE m.note <> 'Stock inicial' AND m.created_at < (SELECT i.created_at FROM stock_movements i WHERE i.supply_id = m.supply_id AND i.note = 'Stock inicial')`,
+    );
+    expect(Number(early.c)).toBe(0);
   });
 
   it("el tablero es consistente y el Helado del día es el sabor ganador", async () => {

@@ -21,6 +21,7 @@ import type { ManualDiscountInput } from "../src/lib/domain/discount";
 import { docTypeFor } from "../src/lib/services/customers";
 import { computeTotals, type Promotion } from "../src/lib/domain/totals";
 import { dayRangeGuayaquil, GUAYAQUIL_OFFSET_MS, guayaquilDay } from "../src/lib/services/dashboard";
+import { RECOMMENDED_BACKDATE_DAYS } from "./backdate";
 import { advanceFulfillment } from "../src/lib/services/kitchen";
 import { adjustStock, getLowStockSupplies, receiveStock } from "../src/lib/services/inventory";
 import { getLoyaltyStatus, loadLoyaltyConfig } from "../src/lib/services/loyalty";
@@ -137,6 +138,8 @@ const FOOD: [string, number][] = [
   ["Desayuno", 14],
 ];
 const PALO = "Helados de palo";
+/** Insumo que el conteo físico de cierre deja en 0: "Helados de palo" queda agotado en el POS. */
+const SOLD_OUT_SUPPLY = "Palitos";
 const LOYALTY_COPA = "Copa Rosinelda";
 
 const DEMO_CUSTOMERS = [
@@ -310,6 +313,11 @@ export async function generateDemoSales(opts: DemoOptions): Promise<DemoSummary>
 
   // ── Clientes de prueba (ficticios); si ya existen, se reutilizan ──
   const periodStart = dayRangeGuayaquil(nowMs - (days - 1) * DAY_MS).from;
+  // El "Stock inicial" debe ser anterior al periodo (seed --backdate-days 15); si no, el historial no es cronológico.
+  const [initial] = await rows(db, `SELECT min(created_at) AS t FROM stock_movements WHERE ref_type = 'seed'`);
+  if (initial?.t != null && n(initial.t) >= periodStart) {
+    log(`Aviso: el "Stock inicial" es posterior al inicio del periodo; use \`pnpm db:seed --reset --backdate-days ${RECOMMENDED_BACKDATE_DAYS}\` para un historial cronológico.`);
+  }
   const customerId = new Map<CustomerKey, string>();
   const [cf] = await db.select().from(customers).where(eq(customers.docNumber, "9999999999999"));
   if (!cf) throw new DemoSalesError('No existe el cliente "Consumidor final": ejecuta `pnpm db:seed`.');
@@ -491,15 +499,16 @@ export async function generateDemoSales(opts: DemoOptions): Promise<DemoSummary>
       }
     }
   }
-  // 4 insumos quedan BAJO el mínimo al final (alerta y reposición): los que menos conteo de merma necesitan
-  // (los que se quedan cortos solo con ingresos ajustados no necesitan ninguno).
+  // 3 insumos quedan BAJO el mínimo al final (alerta y reposición): los que menos conteo de merma necesitan
+  // (los que se quedan cortos solo con ingresos ajustados no necesitan ninguno). Palitos aparte: acaba en 0.
+  const soldOutId = supplyRows.find((s) => s.name === SOLD_OUT_SUPPLY)?.id;
   const reserveLow = (s: { minQty: number }) => Math.floor(s.minQty * 0.6);
   const lowPicks = new Set(
     supplyRows
-      .filter((s) => s.minQty > 0 && (consumption.get(s.id) ?? 0) > 0)
+      .filter((s) => s.id !== soldOutId && s.minQty > 0 && (consumption.get(s.id) ?? 0) > 0)
       .map((s) => ({ s, shrink: Math.max(0, s.stockQty - consumption.get(s.id)! - reserveLow(s)) / s.minQty }))
       .sort((a, b) => a.shrink - b.shrink || a.s.name.localeCompare(b.s.name, "es"))
-      .slice(0, 4)
+      .slice(0, 3)
       .map(({ s }) => s.id),
   );
   const stockStart = periodStart + 8 * 3_600_000 + 30 * MIN_MS; // 8:30 del primer día, antes de abrir
@@ -581,10 +590,20 @@ export async function generateDemoSales(opts: DemoOptions): Promise<DemoSummary>
     if (done % 25 === 0) log(`  ${done}/${plan.length} ventas…`);
   }
 
-  // ── 10. Conteo físico de cierre de los insumos "bajos" (ajuste real con motivo) ──
+  // ── 10. Conteo físico de cierre: insumos "bajos" y Palitos agotado (ajustes reales con motivo) ──
   const countAt = Math.min(nowMs, refMs + 60_000);
   const latest = await db.select().from(supplies);
   for (const s of latest) {
+    if (s.id === soldOutId && s.stockQty > 0) {
+      await adjustStock(at(countAt), {
+        supplyId: s.id,
+        mode: "absolute",
+        value: 0,
+        reason: "Conteo físico: se acabaron los palitos",
+        userId: admin.id,
+      });
+      continue;
+    }
     if (!lowPicks.has(s.id) || s.stockQty < s.minQty) continue;
     await adjustStock(at(countAt), {
       supplyId: s.id,

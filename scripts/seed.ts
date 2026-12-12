@@ -1,3 +1,7 @@
+// Uso: pnpm db:seed [--reset] [--backdate-days N] [--now-ms EPOCH]
+//  --backdate-days N  fecha el "Stock inicial" N días atrás (por defecto 0 = ahora) para que el historial de
+//                     inventario sea cronológico cuando luego se genera el historial demo de ventas (14 días).
+//  --now-ms EPOCH     reloj de referencia (solo pruebas; por defecto Date.now()).
 import "./env";
 import { readFileSync } from "node:fs";
 import { eq } from "drizzle-orm";
@@ -20,6 +24,7 @@ import {
   supplies,
   users,
 } from "../src/lib/db/schema";
+import { initialStockAt } from "./backdate";
 
 // Fotos subidas a Blob (scripts/upload-photos.ts); sin manifiesto, image_url queda en null.
 function loadPhotoCards(): Record<string, string> {
@@ -215,7 +220,24 @@ async function reset() {
   await db.delete(counters);
 }
 
+function arg(name: string): string | undefined {
+  const i = process.argv.indexOf(name);
+  return i >= 0 ? process.argv[i + 1] : undefined;
+}
+
 async function main() {
+  const backdateDays = arg("--backdate-days") === undefined ? 0 : Number(arg("--backdate-days"));
+  if (!Number.isInteger(backdateDays) || backdateDays < 0 || backdateDays > 365) {
+    console.error("--backdate-days debe ser un entero entre 0 y 365.");
+    process.exit(1);
+  }
+  const nowMs = arg("--now-ms") === undefined ? Date.now() : Number(arg("--now-ms"));
+  if (!Number.isSafeInteger(nowMs)) {
+    console.error("--now-ms debe ser un entero (epoch en ms).");
+    process.exit(1);
+  }
+  const stockAt = initialStockAt(nowMs, backdateDays);
+
   if (process.argv.includes("--reset")) {
     await reset();
     console.log("Datos anteriores borrados.");
@@ -306,6 +328,7 @@ async function main() {
     refType: "seed",
     userId: admin.id,
     note: "Stock inicial",
+    createdAt: stockAt,
   }));
   await db.insert(stockMovements).values(movements);
 
@@ -318,6 +341,7 @@ async function main() {
     refType: "seed",
     userId: admin.id,
     note: "Conteo físico: sin palitos",
+    createdAt: stockAt + 1000,
   });
   // (stock_qty de Palitos debe ser 0 para que coincida con el ledger)
   await db.update(supplies).set({ stockQty: 0 }).where(eq(supplies.id, supId.get("Palitos")!));
@@ -362,7 +386,8 @@ async function main() {
 
   console.log(
     `Seed listo: ${userRows.length} usuarios, ${catRows.length} categorías, ${prodRows.length} productos, ` +
-      `${supRows.length} insumos, ${recipeRows.length} ítems de receta.`,
+      `${supRows.length} insumos, ${recipeRows.length} ítems de receta.` +
+      (backdateDays > 0 ? ` Stock inicial fechado ${backdateDays} días atrás.` : ""),
   );
   client.close();
 }

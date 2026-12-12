@@ -22,7 +22,9 @@ function print(s: DemoSummary) {
   for (const c of s.customers) {
     console.log(`  ${c.name}: ${c.purchases} compras, ciclo ${c.cycle}/${c.every}, canjeados ${c.redeemed}, premios disponibles ${c.available}`);
   }
-  console.log(`Insumos bajo mínimo: ${s.lowSupplies.map((l) => `${l.name} ${l.stockQty}/${l.minQty} ${l.unit}`).join("; ")}`);
+  const fmt = (l: DemoSummary["lowSupplies"][number]) => `${l.name} ${l.stockQty}/${l.minQty} ${l.unit}`;
+  console.log(`Insumos bajo mínimo: ${s.lowSupplies.filter((l) => l.stockQty > 0).map(fmt).join("; ")}`);
+  console.log(`Insumos agotados: ${s.lowSupplies.filter((l) => l.stockQty === 0).map(fmt).join("; ")} (los "Helados de palo" no se pueden vender)`);
   console.log(`Cocina: ${s.kitchen.en_preparacion} en preparación, ${s.kitchen.lista} lista, ${s.kitchen.entregada} entregadas`);
 }
 
