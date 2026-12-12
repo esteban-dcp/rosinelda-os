@@ -229,6 +229,7 @@ pnpm install
 cp .env.example .env.local     # completar los valores (ver abajo)
 pnpm db:migrate                # aplica drizzle/*.sql
 pnpm db:seed --reset           # datos de demostración (borra y repuebla)
+pnpm db:seed-demo-sales        # historial demo de ventas (~14 días; opcional)
 pnpm db:verify                 # integridad de la BD (solo lectura; código 1 si algo falla)
 pnpm dev                       # http://localhost:3000
 ```
@@ -243,6 +244,8 @@ Variables de entorno (`.env.example`, sin valores):
 | `SESSION_SECRET` | Firma de la cookie de sesión (mínimo 32 caracteres) |
 
 **Despliegue en Vercel:** importar el repositorio, definir las cuatro variables en el proyecto, conectar un store de Vercel Blob y apuntar `TURSO_DATABASE_URL` a la base de Turso (ejecutar `db:migrate` y `db:seed` contra ella). Los secretos **nunca** se versionan: `.env*` está en `.gitignore` y `.vercelignore` excluye assets pesados y secretos.
+
+**Historial demo de ventas (opcional).** `pnpm db:seed-demo-sales` (`scripts/seed-demo-sales.ts`, generador en `scripts/demo-sales.ts`) puebla ~14 días de actividad para que el tablero, "Helado del día", la reposición sugerida, cocina y fidelidad tengan datos. No inserta filas a mano: cada venta, canje, anulación, ingreso de stock y cambio de estado de cocina pasa por el mismo código de producción (`createSale`, `voidInvoice`, `advanceFulfillment`, `receiveStock`, `adjustStock`) con el reloj inyectado (`deps.now`), así facturas, pagos, stock y movimientos son coherentes y `pnpm db:verify` sigue en 10/10. Es determinista (semilla fija, `--seed N`), no borra nada y aborta si ya hay ventas salvo `--force`; ejecútelo tras `db:seed` (el seed fecha el "Stock inicial" al momento de sembrar). Contra Turso hace una ida y vuelta por consulta, así que tarda unos minutos.
 
 ### API (rutas del mismo proyecto)
 
