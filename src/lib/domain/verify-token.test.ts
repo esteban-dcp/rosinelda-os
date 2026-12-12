@@ -55,7 +55,7 @@ describe("verify-token", () => {
   });
 
   it("exige un SESSION_SECRET de al menos 32 caracteres", () => {
-    expect(() => signVerifyToken(ID, undefined)).toThrow(/SESSION_SECRET/);
+    expect(() => signVerifyToken(ID, "")).toThrow(/SESSION_SECRET/);
     expect(() => signVerifyToken(ID, "corto")).toThrow(/SESSION_SECRET/);
     expect(() => signVerifyToken("id con espacios", S1)).toThrow();
   });
