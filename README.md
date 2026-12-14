@@ -197,16 +197,20 @@ docs/                  database.md, design-system.md, DEMO_CREDENTIALS.md
 
 ## 4. Mapa de la base de datos
 
-14 tablas (esquema en `src/lib/db/schema.ts`, migraciones `drizzle/0000_fluffy_junta.sql` y `0001_famous_lockjaw.sql`). Detalle de decisiones en [`docs/database.md`](docs/database.md).
+15 tablas (esquema en `src/lib/db/schema.ts`, migraciones `drizzle/0000` a `0006`). Detalle de decisiones en [`docs/database.md`](docs/database.md).
 
 ```mermaid
 erDiagram
   users ||--o{ sales : "cajero"
+  users ||--o{ sales : "descuento manual (manual_discount_by)"
   users ||--o{ payment_attempts : "cajero"
   users ||--o{ stock_movements : "registra"
   users ||--o{ invoices : "anula (voided_by)"
   customers ||--o{ sales : "compra"
   customers ||--o{ invoices : "factura a"
+  customers ||--o{ loyalty_redemptions : "canjea"
+  sales ||--o| loyalty_redemptions : "venta del canje"
+  products ||--o{ loyalty_redemptions : "helado regalado"
   categories ||--o{ products : "agrupa"
   categories ||--o{ promotions : "aplica a"
   products ||--o{ promotions : "aplica a"
@@ -236,6 +240,7 @@ erDiagram
 | `sale_items` | Líneas con snapshot de nombre y precio, descuento y promoción usada. |
 | `payment_attempts` | Cada intento de pago (aprobado o rechazado) con método, monto y referencia. |
 | `invoices` | Factura interna por venta: secuencial, etiqueta `001-001-…`, estado, motivo de anulación. |
+| `loyalty_redemptions` | Canjes del programa de puntos (helado gratis): cliente, venta del canje, producto regalado y descuento. |
 | `counters` | Secuencial atómico (factura). |
 | `settings` | Configuración del negocio, IVA y regla de tarjeta rechazada. |
 
