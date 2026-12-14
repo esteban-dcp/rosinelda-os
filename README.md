@@ -99,7 +99,7 @@ La Rosinelda necesita dos cosas: **vender y controlar** (caja, facturas, insumos
 | Imágenes | Vercel Blob + sharp | Fotos de producto subidas y convertidas a WebP. |
 | Autenticación | Propia: `jose` (JWT firmado en cookie) + `scrypt` de Node | Sin dependencia externa; hash con sal por usuario y comparación en tiempo constante. |
 | Validación | zod 4 | Entradas de formularios y acciones. |
-| Pruebas | Vitest 5 | 755 pruebas (dominio, servicios sobre libSQL real, permisos, contraste, componentes). |
+| Pruebas | Vitest 5 | 874 pruebas (dominio, servicios sobre libSQL real, permisos, contraste, componentes). |
 | E2E | Playwright 1.65 | Suite versionada en `e2e/` (`pnpm e2e`) que recorre el checklist de la Fase 1 en un navegador real contra producción (ver sección 7). |
 | CI | GitHub Actions | `typecheck`, `lint`, `test` y `build` en cada push y PR. |
 
@@ -354,7 +354,7 @@ pnpm db:seed --reset --backdate-days 15 && pnpm tsx scripts/ensure-settings.ts &
 ### Pruebas automatizadas
 
 ```bash
-pnpm vitest run --pool=forks --maxWorkers=1   # 53 archivos, 755 pruebas
+pnpm vitest run --pool=forks --maxWorkers=1   # 67 archivos, 874 pruebas
 pnpm typecheck                                # next typegen && tsc --noEmit
 pnpm lint                                     # eslint
 pnpm build                                    # lo ejecuta también la CI
